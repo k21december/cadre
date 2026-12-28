@@ -246,7 +246,9 @@ class BrowserWorker(Worker):
         from playwright.sync_api import sync_playwright
 
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=True)
+        # BROWSER_CHANNEL=chrome uses an installed Chrome instead of Playwright's Chromium.
+        self._browser = self._pw.chromium.launch(
+            headless=True, channel=config.get("BROWSER_CHANNEL") or None)
         # Fresh context: no profile, no cookies, so no saved logins.
         context = self._browser.new_context(
             viewport={"width": 1280, "height": 800}, service_workers="block",

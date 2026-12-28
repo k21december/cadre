@@ -137,6 +137,16 @@ Task history is stored locally in `.cadre/traces.jsonl`. It can contain parts of
 
 Container isolation is optional. `./cadre sandbox check` reports whether Docker or Podman is available. See [SECURITY.md](SECURITY.md) for what is and isn't isolated.
 
+### Learn a website task
+
+```bash
+./cadre learn 'find "blue lamp" in the catalog' --url https://shop.example.com
+./cadre 'find "red chair" in the catalog'
+./cadre workflows run <name> --param p1="red chair"
+```
+
+`learn` needs a connected model and Klaus's browser (`./setup.sh` installs it). The replay needs no model unless the site changed. When Karen stops a run, nothing has been sent. See "Learned browser workflows" in the README for limits.
+
 ## 4. Use queued assistants
 
 Run these commands from the `cadre` folder.

@@ -3,7 +3,9 @@
 
 Commands:
   cadre                        Home: workflows, recent traces, token savings
-  cadre workflows run <name>   Run a student/engineering workflow pack
+  cadre learn <prompt>         Do a browser task once with a model and save it as a workflow
+  cadre <prompt>               Replay the learned workflow that matches (0 model tokens)
+  cadre workflows run <name>   Run a workflow pack or a learned workflow
   cadre chat [prompt]          One-shot or interactive direct-to-model chat
   cadre route <goal>           Show Tier 0/1/2 routing decision + token/cost estimate
   cadre run <goal>             Route and execute via Tier 0 or DirectAgent (or --bus)
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import urllib.parse
 import os
+import re
 import urllib.error
 import json
 import sys
@@ -31,8 +34,10 @@ if str(ROOT) not in sys.path:
 
 from jarvis.bus import Bus
 from jarvis.router import TIER_0_DETERMINISTIC, execute_tier0, route
+from karen.karen_gate import is_tainted
 from runtime.cache import ResponseCache
 from runtime.direct_agent import DirectAgent, default_tools
+from runtime import learned
 from runtime.packs import PACKS, run_pack
 from runtime.plugins import PluginRegistry, detect_local_mcp_configs, select_tools_for_task
 from runtime.providers import OpenAICompatibleProvider, provider_from_env
@@ -231,6 +236,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         print(json.dumps({"dispatched": task, "routing": dec.to_dict()}, indent=2))
         return 0
 
+    if args.tier is None and not is_tainted(args.origin):
+        match = learned.Store().match(goal)
+        if match:
+            return _replay_learned(args, match[0], match[1])
+
     res = _execute_goal(
         goal,
         origin=args.origin,
@@ -397,15 +407,108 @@ def _cmd_plugins(args: argparse.Namespace) -> int:
     return 2
 
 
+def _ask_owner(question: str) -> bool:
+    """Karen's gate, asked on the terminal. No terminal, or anything but 'yes', means no."""
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(f"Karen: approve {question}? Type 'yes' to allow: ").strip().lower() == "yes"
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def _params(pairs: list[str] | None) -> dict[str, str]:
+    out = {}
+    for pair in pairs or []:
+        key, sep, value = pair.partition("=")
+        if not sep:
+            raise ValueError("--param takes name=value")
+        out[key] = value
+    return out
+
+
+def _print_browser(args: argparse.Namespace, res: learned.Result) -> int:
+    if args.json:
+        print(json.dumps(res.to_dict(), indent=2))
+    else:
+        healed = f" | repaired step {', '.join(str(i + 1) for i in res.healed)}" if res.healed else ""
+        print(f"[{res.status}] {res.workflow or '(not saved)'} | {res.tokens} model tokens "
+              f"(${res.cost_usd:.4f}){healed} | trace {res.trace_id[:12]}")
+        print(res.output)
+    return 0 if res.status in ("done", "waiting-approval") else 1
+
+
+def _replay_learned(args: argparse.Namespace, name: str, params: dict[str, str]) -> int:
+    store = learned.Store()
+    playbook = store.load(name)
+    driver = learned.KlausDriver(playbook["domains"])
+    provider = getattr(args, "provider", None)
+    try:
+        res = learned.replay(
+            playbook, driver=driver, params=params, store=store, approve=_ask_owner,
+            origin=getattr(args, "origin", "user"),
+            tracer=Tracer(trace_file=Path(args.trace_file) if args.trace_file else None),
+            provider_factory=None if provider == "offline" else
+            lambda tier: _cli_provider(provider, getattr(args, "model", None), tier))
+    finally:
+        driver.close()
+    return _print_browser(args, res)
+
+
+def _cmd_learn(args: argparse.Namespace) -> int:
+    prompt = " ".join(args.prompt).strip()
+    match = learned.Store().match(prompt)
+    if match and not args.again:
+        print(f"Already learned as '{match[0]}'; replaying (use --again to relearn).", file=sys.stderr)
+        return _replay_learned(args, match[0], {**match[1], **_params(args.param)})
+    url = args.url or next(iter(re.findall(r"https?://[^\s\"']+", prompt)), None)
+    domains = list(args.domain or [])
+    if url:
+        host = urllib.parse.urlsplit(url if "://" in url else "https://" + url).hostname
+        domains = [host] + [d for d in domains if d != host]
+    if not domains:
+        domains = [d.strip() for d in os.environ.get("BROWSER_ALLOWED_DOMAINS", "").split(",") if d.strip()]
+    if not domains:
+        raise ValueError("Which site? Add --url https://... (or set BROWSER_ALLOWED_DOMAINS).")
+    provider = _cli_provider(args.provider, args.model, 2)
+    if provider.name == "offline":
+        raise ValueError("Learning needs a model. Run ./setup.sh or export an API key.")
+    driver = learned.KlausDriver(domains)
+    try:
+        res = learned.learn(
+            prompt, driver=driver, provider=provider, domains=domains, start_url=url,
+            origin=args.origin, name=args.name, approve=_ask_owner, store=learned.Store(),
+            max_budget_usd=args.budget,
+            tracer=Tracer(trace_file=Path(args.trace_file) if args.trace_file else None))
+    finally:
+        driver.close()
+    return _print_browser(args, res)
+
+
+def _cmd_ask(args: argparse.Namespace) -> int:
+    """Bare ./cadre "<prompt>": learned workflow if one matches, else a normal run."""
+    prompt = " ".join(args.prompt).strip()
+    match = learned.Store().match(prompt)
+    if match:
+        return _replay_learned(args, match[0], match[1])
+    print(f"No learned workflow matches. For a website task: ./cadre learn \"{prompt}\" --url https://...",
+          file=sys.stderr)
+    return _cmd_chat(args)
+
+
 def _cmd_workflows(args: argparse.Namespace) -> int:
-    if args.wf_cmd == "list":
+    if args.wf_cmd in (None, "list"):
         rows = [{"name": p.name, "summary": p.summary, "uses_model": bool(p.model_tier)} for p in PACKS.values()]
+        rows += [{"name": r["name"], "summary": f"learned: {r['intent']} ({r['domain']})",
+                  "uses_model": False} for r in learned.Store().index()]
         if args.json:
             print(json.dumps(rows, indent=2))
         else:
-            for p in PACKS.values():
-                print(f"  {p.name:<14} {p.summary}")
+            for r in rows:
+                print(f"  {r['name']:<14} {r['summary']}")
         return 0
+    if args.name not in PACKS:
+        return _replay_learned(args, args.name, _params(args.param))
     tracer = Tracer(trace_file=Path(args.trace_file) if args.trace_file else None)
     res = run_pack(args.name, args.input, tracer=tracer,
                    provider_factory=lambda tier: _cli_provider(args.provider, args.model, tier))
@@ -542,11 +645,31 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
     p_te.add_argument("--out", help="Output file (default: print)")
     p_te.add_argument("--file", help="Path to traces.jsonl")
 
-    p_wf = sub.add_parser("workflows", help="Ready-to-run student and engineering workflows")
-    wf_sub = p_wf.add_subparsers(dest="wf_cmd", required=True)
+    p_le = sub.add_parser("learn", help="Do a website task once with a model and save it as a workflow")
+    p_le.add_argument("prompt", nargs="+", help="Quote a value to make it a parameter")
+    p_le.add_argument("--url", help="Page to start on")
+    p_le.add_argument("--domain", action="append", help="Extra allowed domain (repeatable)")
+    p_le.add_argument("--name", help="Name for the saved workflow")
+    p_le.add_argument("--again", action="store_true", help="Relearn even if a workflow matches")
+    p_le.add_argument("--param", action="append", help="name=value for a replay (repeatable)")
+    p_le.add_argument("--provider", help="Model provider")
+    p_le.add_argument("--model", help="Model override")
+    p_le.add_argument("--origin", default="user")
+    p_le.add_argument("--budget", type=float, default=0.50, help="USD cap for learning (default: 0.50)")
+
+    p_ask = sub.add_parser("ask", help="Replay a matching learned workflow, else answer with a model")
+    p_ask.add_argument("prompt", nargs="+")
+    p_ask.add_argument("--provider", help="Model provider")
+    p_ask.add_argument("--model", help="Model override")
+    p_ask.add_argument("--origin", default="user")
+    p_ask.set_defaults(tier=None)
+
+    p_wf = sub.add_parser("workflows", help="Ready-to-run and learned workflows")
+    wf_sub = p_wf.add_subparsers(dest="wf_cmd")
     wf_sub.add_parser("list", help="List workflows")
     p_wfr = wf_sub.add_parser("run", help="Run a workflow (on sample data unless --input is given)")
-    p_wfr.add_argument("name", choices=tuple(PACKS))
+    p_wfr.add_argument("name", help=f"{', '.join(PACKS)}, or a learned workflow")
+    p_wfr.add_argument("--param", action="append", help="name=value for a learned workflow")
     p_wfr.add_argument("--input", type=Path, help="Your own file (pr-review also takes a repo folder)")
     p_wfr.add_argument("--provider", help="Provider for the optional model step (offline to skip)")
     p_wfr.add_argument("--model", help="Model override")
@@ -570,12 +693,28 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
     return parser
 
 
+def _as_ask(parser: argparse.ArgumentParser, argv: list[str]) -> list[str]:
+    """Treat ./cadre "some sentence" as ./cadre ask. A single unknown word stays an error."""
+    commands = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    i = 0
+    while i < len(argv) and argv[i].startswith("-"):
+        i += 2 if argv[i] in ("--bus-dir", "--trace-file") else 1
+    if i < len(argv) and argv[i] not in commands and " " in argv[i].strip():
+        return argv[:i] + ["ask"] + argv[i:]
+    return argv
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(_as_ask(parser, argv))
     try:
         if args.command is None:
             return _cmd_home(args)
+        if args.command == "learn":
+            return _cmd_learn(args)
+        if args.command == "ask":
+            return _cmd_ask(args)
         if args.command == "workflows":
             return _cmd_workflows(args)
         if args.command == "chat":

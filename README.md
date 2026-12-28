@@ -68,6 +68,23 @@ With a model connected, `pr-review` and `study` send a sliced copy of your file 
 Lines that look like secrets are removed from diffs first, but the check is pattern-based, not a guarantee.
 "Tokens not sent" is an estimate (about 4 characters per token) against pasting the whole input into a chat.
 
+## Learned browser workflows
+
+Do a website task once with a model. Repeats run from a saved playbook with no model.
+
+```bash
+./cadre learn 'find "blue lamp" in the catalog' --url https://shop.example.com
+./cadre 'find "red chair" in the catalog'      # replay, 0 model tokens
+./cadre workflows                               # list packs and learned workflows
+```
+
+- **Record.** Every verified browser step (URL pattern, ARIA and DOM selectors, parameter names, checks) is written to an OpenTelemetry trace, then compiled into `workflows/learned/*.json`, indexed by intent and domain.
+- **Parameters.** Quote a value in the prompt, or let the model type a word from it. Typed values are never saved. Values that were not in the prompt are passed with `--param name=value`.
+- **Repair.** If a site changes and a selector misses, only that step goes to a model (DumE's cheap tier first), and the playbook is re-saved if the run gets through.
+- **Karen's gate.** Anything that buys, pays, submits, sends, deletes and the like stops there. Only typing `yes` at the terminal continues, and Klaus never completes a purchase. The check reads the live page on every run.
+
+Limits: Klaus starts a fresh browser and never logs in, so pages behind a sign-in (food delivery accounts, course portals) do not work yet. The gate recognizes English labels and form submissions; a site that changes data on a plain link with an unrelated name is not detected. To use an installed Chrome instead of Playwright's Chromium, set `BROWSER_CHANNEL=chrome`.
+
 ## Traces
 
 Workflow runs, `./cadre run` and `chat`, and queued tasks write spans to `.cadre/traces.jsonl`
