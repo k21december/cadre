@@ -6,13 +6,13 @@
 
 ## Setup
 
-Requires Linux or macOS, Git, and Python 3.11 or newer. Node.js is optional and lets setup build the local dashboard.
+Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.
 
 ```bash
 git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules, and builds the local dashboard when Node.js is available. It asks for your optional OpenAI API key and dashboard password (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
+The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules. It asks for your optional OpenAI API key (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
 
 For an unattended installation, run `./setup.sh --non-interactive`. To run only the offline demo, use `./quickstart.sh`.
 
@@ -50,20 +50,6 @@ flowchart LR
 
 Jarvis runs on Grok and Edith runs on Claude Code. This repository contains the rules, supervision, bridges and safety checks around those tools.
 
-## Local dashboard
-
-Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
-
-After setup, run this from the repository root:
-
-```bash
-bash klaus/scripts/start_local.sh
-```
-
-Setup builds the dashboard when Node.js and npm are available. If you skipped the dashboard password, run `./setup.sh` again and choose one of at least 12 characters (or set `KLAUS_OWNER_PASSWORD` in `klaus/.env`). Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and sign in with `KLAUS_OWNER_EMAIL` (default `owner@example.com`) and your password.
-
-The dashboard covers Klaus runs started in the dashboard. For the whole task bus, including Edith builds and tasks held by Karen, use `klaus/.venv/bin/python jarvis/bus.py list`. See the [manual](MANUAL.md#local-dashboard) for a walkthrough.
-
 ## Use the task bus
 
 After setup, dispatch tasks yourself from the repository root:
@@ -85,7 +71,7 @@ Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. 
 |---|---|
 | Jarvis | Create a Grok Bot routine that writes to the [task bus](jarvis/README.md). |
 | Edith | Install and sign in to Claude Code, then follow [Edith's setup](edith/README.md). |
-| Klaus browser and console | Quickstart installs the Python dependencies; then run `klaus/.venv/bin/python -m playwright install chromium`. |
+| Klaus browser | Setup installs the Python dependencies; then run `klaus/.venv/bin/python -m playwright install chromium`. |
 | Karen | Copy the example rules as described in [Karen's setup](karen/README.md). Phone approvals through ntfy are optional. |
 
 ```bash

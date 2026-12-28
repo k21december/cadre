@@ -2,20 +2,18 @@
 # Install and configure the complete Cadre architecture.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$BASH_SOURCE[0]»")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 VENV="$ROOT/klaus/.venv"
 PY="$VENV/bin/python"
 INTERACTIVE=1
-BUILD_DASHBOARD=1
 
 usage() {
   cat <<'HELP'
-Usage: ./setup.sh [--non-interactive | --yes] [--skip-dashboard]
+Usage: ./setup.sh [--non-interactive | --yes]
 
   --non-interactive, --yes, -y   Use safe defaults without asking questions.
                                  Existing settings and saved keys are preserved.
-  --skip-dashboard               Do not build the optional local dashboard.
   -h, --help                     Show this help.
 
 Set PYTHON=python3.12 to choose a Python interpreter for a new virtual environment.
@@ -30,7 +28,6 @@ fail() {
 for arg in "$@"; do
   case "$arg" in
     --non-interactive|--yes|-y) INTERACTIVE=0 ;;
-    --skip-dashboard) BUILD_DASHBOARD=0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Cadre setup: unknown option: $arg" >&2; usage >&2; exit 2 ;;
   esac
@@ -119,21 +116,6 @@ if [ "$INTERACTIVE" = 1 ]; then
   fi
   SECRET=""
 
-  while :; do
-    ask_secret "Local dashboard password (hidden, 12+ characters, Enter to skip): "
-    if [ -z "$SECRET" ]; then
-      echo "  Dashboard password: skipped; existing settings kept."
-      break
-    fi
-    if [ "${#SECRET}" -lt 12 ] || [ "$SECRET" = "change-me-now" ]; then
-      echo "  Use at least 12 characters, and not the sample password."
-      continue
-    fi
-    printf '%s' "$SECRET" | "$PY" "$ROOT/scripts/setup_config.py" save KLAUS_OWNER_PASSWORD
-    break
-  done
-  SECRET=""
-
   BROWSER=""
   printf '%s' "Install Chromium for Klaus browser tasks? [y/N]: "
   IFS= read -r BROWSER || BROWSER=""
@@ -167,24 +149,7 @@ if command -v claude >/dev/null 2>&1; then
 else
   echo "  Edith: Claude Code is not installed. The rest of Cadre still works."
   echo "    Install: curl -fsSL https://claude.ai/install.sh | bash"
-  echo "    Or with Node.js: npm install -g @anthropic-ai/claude-code"
   echo "    Sign in: claude auth login   (or run 'claude' and follow the prompts)"
-fi
-
-if [ "$BUILD_DASHBOARD" = 0 ]; then
-  echo "  Dashboard: build skipped."
-elif [ -f "$ROOT/klaus/web/dist/index.html" ]; then
-  echo "  Dashboard: using existing build."
-elif command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
-  echo "  Dashboard: building the local web console ..."
-  if (cd "$ROOT/klaus/web" && { npm ci --no-audit --no-fund || npm install --no-audit --no-fund; } && npm run build) >"$TMP/dashboard.log" 2>&1; then
-    echo "  Dashboard: built."
-  else
-    tail -n 20 "$TMP/dashboard.log" >&2
-    echo "  Dashboard build failed. The rest of Cadre still works; retry with: ./setup.sh"
-  fi
-else
-  echo "  Dashboard: optional. Install Node.js 20 or newer (https://nodejs.org/) and run ./setup.sh again to build it."
 fi
 
 printf '\n'
@@ -227,11 +192,7 @@ echo "Cadre setup is complete. Start using it from this folder:"
 cat <<'NEXT'
   klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
   klaus/.venv/bin/python jarvis/bus.py run
-  bash klaus/scripts/start_local.sh
+  klaus/.venv/bin/python jarvis/bus.py list
 NEXT
-if [ "$("$PY" "$ROOT/scripts/setup_config.py" dashboard-status)" = "missing" ]; then
-  echo
-  echo "To use the dashboard, run ./setup.sh again and choose a dashboard password."
-fi
 echo
 echo "For a live AI model, add --planner openai to the run command. Guide: MANUAL.md"

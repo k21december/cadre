@@ -158,7 +158,7 @@ def initialize():
 
 
 def save(key: str):
-    if key not in ("OPENAI_API_KEY", "KLAUS_OWNER_PASSWORD"):
+    if key != "OPENAI_API_KEY":
         fail("Unknown secret setting.")
     value = sys.stdin.read()
     if key == "OPENAI_API_KEY":
@@ -171,8 +171,6 @@ def save(key: str):
         fail("The entered value contains a variable placeholder; it was not saved.")
     if key == "OPENAI_API_KEY" and any(c.isspace() for c in value):
         fail("The API key contains whitespace; it was not saved.")
-    if key == "KLAUS_OWNER_PASSWORD" and (len(value) < 12 or value == "change-me-now"):
-        fail("The dashboard password must be at least 12 characters and not the sample value.")
 
     from dotenv import dotenv_values
 
@@ -235,14 +233,6 @@ def verify():
     print("  PASS     Private account settings")
 
 
-def dashboard_status():
-    from dotenv import dotenv_values
-
-    values = dotenv_values(ENV, interpolate=False) if ENV.exists() else {}
-    password = os.environ.get("KLAUS_OWNER_PASSWORD", values.get("KLAUS_OWNER_PASSWORD") or "") or ""
-    print("ready" if len(password) >= 12 and password != "change-me-now" else "missing")
-
-
 if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "init":
@@ -251,7 +241,5 @@ if __name__ == "__main__":
         save(sys.argv[2])
     elif command == "verify":
         verify()
-    elif command == "dashboard-status":
-        dashboard_status()
     else:
         fail("Unknown helper command.")

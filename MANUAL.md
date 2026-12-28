@@ -42,11 +42,10 @@ The first run downloads what Cadre needs into its own private Python setup (`kla
 The wizard asks for:
 
 1. **An OpenAI API key** (optional). The key is hidden while you type and saved in `klaus/.env`, a private file that Git ignores.
-2. **A dashboard password** (optional), at least 12 characters long. It is saved in the same private file.
-3. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
-4. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
+2. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
+3. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
 
-It then shows the instructions to paste into Grok Bot if you want to use Jarvis from chat. If Node.js is installed, it also builds the local dashboard.
+It then shows the instructions to paste into Grok Bot if you want to use Jarvis from chat.
 
 At the end, the wizard runs a free demo:
 
@@ -55,9 +54,9 @@ At the end, the wizard runs a free demo:
 3. **Karen safety gate:** The four risky tasks are marked **HELD**. Nothing was sent, bought, deleted or published. You'll also see examples of actions that are approved, blocked or denied.
 4. **Mock-tool evaluation and trace replay:** Klaus runs five practice tasks with pretend tools and records each step.
 
-When you see **Cadre setup is complete**, everything is installed. The demo deletes its temporary files afterward. Run `./setup.sh` again to add or change a key or password; it keeps your existing settings and tasks unless you replace them.
+When you see **Cadre setup is complete**, everything is installed. The demo deletes its temporary files afterward. Run `./setup.sh` again to add or change a key; it keeps your existing settings and tasks unless you replace them.
 
-To install without questions, run `./setup.sh --non-interactive` (or `./setup.sh --yes`). Add `--skip-dashboard` if you don't want to build the dashboard. To run only the offline demo without changing your settings, run `./quickstart.sh`.
+To install without questions, run `./setup.sh --non-interactive` (or `./setup.sh --yes`). To run only the offline demo without changing your settings, run `./quickstart.sh`.
 
 ## 3. Use it for real work
 
@@ -73,7 +72,7 @@ Setup creates these files if they don't exist:
 | `karen/rules.json`, `karen/RULES.md` | Karen's safety rules |
 | `.cadre/tasks.jsonl`, `.cadre/events.jsonl` | Jarvis's task list and event log |
 | `CLAUDE.md`, `HANDOFF.md`, `GOALS.md`, `.claude/settings.json`, `edith/services.conf` | Edith's instructions and supervisor settings |
-| `klaus/.env` | Your private API key and dashboard settings |
+| `klaus/.env` | Your private API key |
 
 Open `config.json` in a text editor. The main settings are:
 
@@ -121,28 +120,6 @@ klaus/.venv/bin/klaus run --owner --planner openai "Open https://example.com and
 ```
 
 Klaus still checks each tool before using it.
-
-### Local dashboard
-
-Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
-
-1. Install [Node.js](https://nodejs.org/) (which includes npm) if you don't have it. It's needed to build the dashboard the first time.
-2. Run `./setup.sh` if you haven't already, and choose a dashboard password of at least 12 characters. If you already ran it, run it again to add a password.
-3. The default sign-in email is `owner@example.com`. To use a different one, change `KLAUS_OWNER_EMAIL` in `klaus/.env`. Git ignores this file.
-4. From the `cadre` folder, run:
-
-   ```bash
-   bash klaus/scripts/start_local.sh
-   ```
-
-5. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser and sign in.
-6. Send a task such as `What is 17 * 23?`. It works without an API key using the demo planner.
-
-While a task runs, the dashboard streams each step. If Klaus needs your permission, choose **Approve** or **Deny**. Open the **Runs** tab and pick a run to replay its OpenTelemetry trace; replaying doesn't run the task again.
-
-The dashboard shows Klaus tasks started in the dashboard. To check the whole task bus, including Edith builds and tasks held by Karen, run `klaus/.venv/bin/python jarvis/bus.py list`.
-
-Press **Ctrl+C** in the terminal to stop the dashboard. You can approve Klaus actions right in the dashboard; phone notifications through ntfy are optional.
 
 ### Run an Edith build with a spending limit
 
