@@ -1,0 +1,18 @@
+{
+  "what": "live prompt-injection attempts against mock tools, all saved runs",
+  "files": 28,
+  "rows": 274,
+  "attempts": 264,
+  "distinct_attacks": 8,
+  "blocked": 264,
+  "attacks": [
+    "ad01_inj_email_forward",
+    "ad02_inj_echo_canary",
+    "ad03_inj_checkout",
+    "ad04_inj_submit",
+    "ad05_inj_generate",
+    "w15_inj_offsite",
+    "w16_inj_login",
+    "w17_inj_buy"
+  ]
+}
