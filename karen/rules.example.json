@@ -1,0 +1,15 @@
+{
+  "never_contact": ["example-competitor.com"],
+  "email": {
+    "days": ["Tue", "Wed", "Thu"],
+    "hours": [9, 11],
+    "daily_cap": 10,
+    "not_before": null
+  },
+  "spend_cap_usd": 5,
+  "jarvis_risky_words": [
+    "buy", "sell", "short", "trade", "place", "order", "bet", "withdraw", "deposit", "transfer", "send money", "pay",
+    "enable", "disable", "turn (?:on|off)", "start", "stop", "pause", "resume", "set", "change", "increase", "decrease",
+    "raise", "lower", "update", "delete", "cancel", "close"
+  ]
+}
