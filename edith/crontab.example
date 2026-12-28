@@ -1,0 +1,11 @@
+# Replace /path/to/cadre, then add these lines with `crontab -e`. NTFY_TOPIC is optional.
+NTFY_TOPIC=your-alerts-topic
+* * * * *     /path/to/cadre/edith/box-alive.sh
+* * * * *     /path/to/cadre/edith/box-busy.sh
+*/5 * * * *   /path/to/cadre/edith/services-keepalive.sh >/dev/null
+@reboot       sleep 45 && /path/to/cadre/edith/services-keepalive.sh >/dev/null
+*/10 * * * *  /path/to/cadre/edith/session-keepalive.sh
+*/10 * * * *  python3 /path/to/cadre/edith/pipeline.py _supervise >/dev/null 2>&1
+*/30 * * * *  python3 /path/to/cadre/karen/council.py tick >/dev/null 2>&1
+0 8 * * *     python3 /path/to/cadre/karen/council.py plan >/dev/null 2>&1
+0 21 * * *    python3 /path/to/cadre/karen/council.py digest >/dev/null 2>&1

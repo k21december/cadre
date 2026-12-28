@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "ask": ["Bash(git push*)", "Bash(gh pr merge*)"],
+    "deny": [
+      "Edit(projects/*/tests/**)", "Write(projects/*/tests/**)",
+      "Edit(projects/**/check_*.sh)", "Write(projects/**/check_*.sh)",
+      "Edit(projects/**/check_*.py)", "Write(projects/**/check_*.py)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "edith/hooks/secret-scan.sh"}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "edith/hooks/now-status.py", "timeout": 5}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "edith/hooks/now-status.py", "timeout": 5}]}]
+  }
+}
