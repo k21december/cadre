@@ -174,6 +174,14 @@ Without `OPENAI_API_KEY`, the demo planner handles prompts like “What is 17 * 
 
 ### Discord
 
+Discord, Microsoft authentication, and Notion are optional. From the repository root, install them with:
+
+```bash
+klaus/.venv/bin/pip install -r klaus/requirements-optional.txt
+```
+
+Then, from the `klaus` directory, start the bot:
+
 ```bash
 python -m klaus.discord_bot.bot
 ```
@@ -350,7 +358,7 @@ Each server becomes an `McpWorker`: its tools become actions, and each tool's `i
 {"mcpServers": {"klaus": {"command": "klaus", "args": ["mcp-serve"]}}}
 ```
 
-Dependency note: `mcp` 2.x and an unpinned `mcp` 1.30 both pull starlette 1.x, which FastAPI 0.115.6 can't use. `requirements.txt` pins `mcp==1.30.0` with `starlette==0.41.3` and `sse-starlette==3.0.3` (only the stdio transport is used).
+Dependency note: `requirements.txt` pins compatible versions of FastAPI (0.169.1), MCP (1.30.0), Starlette (1.11.2), and sse-starlette (5.0.0) for Python 3.11–3.13. Klaus uses MCP over the stdio transport.
 
 Measured (details and caveats in [results/history.md](results/history.md)): live gpt-4o-mini success on the same 45 tasks went from [75.6%](results/2026-12-13-all-openai-phase2-before.json) to 82.2% (from the task rows of [the after run](results/2026-12-13-all-openai-phase2-after.json), 83.3% with the MCP tasks). Input tokens rose 63% because of the schemas in the prompt. All 3 MCP tasks pass in the mock and live suites.
 

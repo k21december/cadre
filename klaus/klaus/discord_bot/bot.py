@@ -24,8 +24,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-import discord
-from discord import app_commands
+try:
+    import discord
+    from discord import app_commands
+except ModuleNotFoundError as exc:
+    if exc.name != "discord":
+        raise
+    message = (
+        "The optional Discord bot requires discord.py. From the repository root, install it with: "
+        "klaus/.venv/bin/pip install -r klaus/requirements-optional.txt"
+    )
+    if __name__ == "__main__":
+        raise SystemExit(message) from None
+    raise ModuleNotFoundError(message, name="discord") from exc
 from openai import OpenAI
 
 from klaus.core import notifier

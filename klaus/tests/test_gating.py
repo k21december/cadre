@@ -360,6 +360,7 @@ class _Channel:
 def discord(tmp_path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Patch every way the bot could reach Outlook, email, OpenAI, or ntfy."""
     from klaus.core import agent as agent_module
+    pytest.importorskip("discord", reason="optional Discord integration is not installed")
     from klaus.discord_bot import bot
     from klaus.workers.email import worker as email_worker
 

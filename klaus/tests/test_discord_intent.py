@@ -1,6 +1,10 @@
 """Discord intent parsing without a network call."""
 
-from klaus.discord_bot.bot import keyword_intent, parse_intent
+import pytest
+
+pytest.importorskip("discord", reason="optional Discord integration is not installed")
+
+from klaus.discord_bot.bot import keyword_intent, parse_intent  # noqa: E402
 
 
 def test_keyword_outlook_and_goals() -> None:

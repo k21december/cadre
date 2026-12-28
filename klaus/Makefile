@@ -1,7 +1,7 @@
 .PHONY: install test lint eval gate web up check
 
 install:
-	python -m pip install -r requirements.txt -r requirements-dev.txt
+	python -m pip install -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
 	python -m pip install --no-deps -e .
 	cd web && npm install
 

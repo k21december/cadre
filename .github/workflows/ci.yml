@@ -84,3 +84,44 @@ jobs:
           cmp config.json /tmp/cadre-config-before.json
           klaus/.venv/bin/python jarvis/bus.py run
           git diff --exit-code
+
+  # Fresh core install on every push: no dependency cache, no optional integrations.
+  fresh-install:
+    name: fresh-install (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+    env:
+      PIP_NO_CACHE_DIR: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      KLAUS_PLANNER: demo
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: create fresh virtual environment and install core dependencies
+        run: |
+          python -m venv klaus/.venv
+          klaus/.venv/bin/python -m pip install --no-cache-dir -r klaus/requirements.txt
+          klaus/.venv/bin/python -m pip install --no-cache-dir --no-deps -e klaus
+          klaus/.venv/bin/python -m pip install --no-cache-dir pytest==8.3.4
+          klaus/.venv/bin/python -m pip check
+      - name: verify optional integrations are absent
+        run: |
+          klaus/.venv/bin/python -c 'import importlib.util; names = ("discord", "msal", "notion_client"); assert all(importlib.util.find_spec(n) is None for n in names)'
+      - name: Klaus tests
+        working-directory: klaus
+        run: .venv/bin/python -m pytest -q
+      - name: Jarvis, Karen, Edith and DumE tests
+        run: klaus/.venv/bin/python -m pytest -q jarvis karen edith dume
+      - name: full setup and quickstart
+        run: |
+          bash -n setup.sh quickstart.sh
+          ./setup.sh --non-interactive < /dev/null
+          ./quickstart.sh

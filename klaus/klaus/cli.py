@@ -138,8 +138,8 @@ def _trace(args: argparse.Namespace) -> int:
 
     path = tracing.find_trace(args.run_id, Path(args.dir) if args.dir else None)
     if path is None:
-        print(f"No trace for {args.run_id!r} under {args.dir or 'KLAUS_TRACE_DIR and '
-              'results/traces'}.", file=sys.stderr)
+        print(f"No trace for {args.run_id!r} under {args.dir or 'KLAUS_TRACE_DIR and results/traces'}.",
+              file=sys.stderr)
         return 1
     spans = sorted(tracing.read_trace(path), key=lambda span: span["start_ns"])
     if args.run_id != path.stem:

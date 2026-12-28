@@ -161,6 +161,7 @@ def _interaction(user_id: int) -> MagicMock:
 
 
 def test_discord_view_owner_approves_non_owner_is_rejected(tmp_path, monkeypatch) -> None:
+    pytest.importorskip("discord", reason="optional Discord integration is not installed")
     from klaus.discord_bot.bot import ApprovalView
 
     monkeypatch.setenv("DISCORD_OWNER_ID", "111")
@@ -187,6 +188,7 @@ def test_discord_view_owner_approves_non_owner_is_rejected(tmp_path, monkeypatch
 
 def test_discord_run_pauses_and_resumes_on_the_owner_click(tmp_path, monkeypatch) -> None:
     """Full bot path: on_message runs the agent in a thread, posts the View, waits."""
+    pytest.importorskip("discord", reason="optional Discord integration is not installed")
     from klaus.discord_bot import bot
 
     monkeypatch.setenv("KLAUS_STATE_DIR", str(tmp_path))

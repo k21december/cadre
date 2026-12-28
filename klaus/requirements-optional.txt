@@ -1,0 +1,18 @@
+# Optional integrations. Not installed by default.
+# From the repository root: klaus/.venv/bin/pip install -r klaus/requirements-optional.txt
+
+# Discord bot (python -m klaus.discord_bot.bot) and its dependencies.
+discord.py==2.7.1
+aiohappyeyeballs==2.6.1
+aiohttp==3.13.5
+aiosignal==1.4.0
+frozenlist==1.8.0
+multidict==6.7.1
+propcache==0.4.1
+yarl==1.23.0
+
+# Microsoft authentication.
+msal==1.36.0
+
+# Notion worker.
+notion-client>=2.0.0

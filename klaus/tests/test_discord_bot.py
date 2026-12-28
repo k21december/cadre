@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
-import discord
 import pytest
 
-from klaus.discord_bot import bot
+discord = pytest.importorskip("discord", reason="optional Discord integration is not installed")
+
+from klaus.discord_bot import bot  # noqa: E402
 
 OWNER = 111
 STRANGER = 222
