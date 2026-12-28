@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from klaus.core.history import TaskHistory
-from klaus.core.policy import load_workspace
-from klaus.discord_bot import bot
+pytest.importorskip("discord", reason="optional Discord integration is not installed")
+
+from klaus.core.history import TaskHistory  # noqa: E402
+from klaus.core.policy import load_workspace  # noqa: E402
+from klaus.discord_bot import bot  # noqa: E402
 
 OWNER, STRANGER, ADMIN, GUILD = 111, 222, 333, 999
 

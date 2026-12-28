@@ -36,7 +36,7 @@ from pathlib import Path
 
 try:
     import dotenv, jsonschema, openai, opentelemetry.sdk.trace, evals.runner, klaus.cli
-    import numpy, playwright, mcp, requests, fastapi, redis, discord
+    import numpy, playwright, mcp, requests, fastapi, redis
 except Exception:
     sys.exit(1)
 root = Path(sys.argv[1]).resolve()

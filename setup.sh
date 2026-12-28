@@ -44,6 +44,54 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+python_fail() {
+  cat >&2 <<'PYHELP'
+Cadre setup: Python 3.11 or newer is required.
+PYHELP
+  echo "  $*" >&2
+  cat >&2 <<'PYHELP'
+
+Install a newer Python, then run ./setup.sh again.
+
+macOS:
+  Homebrew:    brew install python@3.12
+  python.org:  download the macOS installer from https://www.python.org/downloads/macos/
+  Then run:    PYTHON=python3.12 ./setup.sh
+
+Windows:
+  winget:      winget install --id Python.Python.3.12 -e
+  python.org:  download the Windows installer from https://www.python.org/downloads/windows/
+               and check "Add python.exe to PATH".
+  WSL (recommended; Cadre runs on Linux and macOS):
+               wsl --install
+               Then open Ubuntu, install Python with the Linux commands below,
+               clone Cadre inside WSL, and run ./setup.sh there.
+
+Linux:
+  Debian/Ubuntu (apt):
+               sudo apt update
+               sudo apt install -y python3 python3-venv python3-pip
+               On Ubuntu 22.04, install Python 3.12 from the deadsnakes PPA:
+               sudo apt install -y software-properties-common
+               sudo add-apt-repository -y ppa:deadsnakes/ppa
+               sudo apt update
+               sudo apt install -y python3.12 python3.12-venv python3.12-dev
+  Fedora (dnf):
+               sudo dnf install -y python3.12 python3.12-pip
+  pyenv (https://github.com/pyenv/pyenv#installation):
+               pyenv install 3.12.12
+               pyenv global 3.12.12
+               pyenv rehash
+
+If the new Python is installed under another name, run:
+  PYTHON=python3.12 ./setup.sh
+PYHELP
+  if [ -d "$VENV" ]; then
+    echo "  The existing klaus/.venv uses an unsupported Python. Move it aside first: mv klaus/.venv klaus/.venv.old" >&2
+  fi
+  exit 1
+}
+
 echo "Cadre setup"
 echo
 echo "== 1/5  Check requirements =="
@@ -54,8 +102,9 @@ if [ -d "$VENV" ]; then
 else
   BASE="${PYTHON:-python3}"
 fi
-command -v "$BASE" >/dev/null 2>&1 || fail "Python 3.11 or newer is required (Python not found). Install it from https://www.python.org/downloads/."
-"$BASE" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'   || fail "Python 3.11 or newer is required."
+command -v "$BASE" >/dev/null 2>&1 || python_fail "Python not found: $BASE"
+"$BASE" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+  || python_fail "Found unsupported Python: $("$BASE" --version 2>&1) ($BASE)"
 echo "  Git and Python found."
 
 echo
@@ -73,7 +122,7 @@ from pathlib import Path
 
 try:
     import dotenv, jsonschema, openai, opentelemetry.sdk.trace, evals.runner, klaus.cli
-    import numpy, playwright, mcp, requests, fastapi, redis, discord, uvicorn
+    import numpy, playwright, mcp, requests, fastapi, redis, uvicorn
 except Exception:
     sys.exit(1)
 root = Path(sys.argv[1]).resolve()

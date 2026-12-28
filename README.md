@@ -16,6 +16,8 @@ The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's
 
 For an unattended installation, run `./setup.sh --non-interactive`. To run only the offline demo, use `./quickstart.sh`.
 
+Discord, Microsoft authentication, and Notion integrations are optional. To add them after setup, run `klaus/.venv/bin/pip install -r klaus/requirements-optional.txt`.
+
 The demo creates a virtual environment in `klaus/.venv` (or reuses an existing one) and runs offline: tasks go through the file-backed bus, Klaus solves a goal with its demo planner, Karen holds risky actions, and a sample of mock-tool evaluations records OpenTelemetry traces. The demo cleans up its temporary files. Run `./quickstart.sh` again anytime.
 
 ## Architecture

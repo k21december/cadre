@@ -50,7 +50,7 @@ def _get_notion_client() -> Any:
     except ImportError:
         raise ImportError(
             "The 'notion-client' package is required for the Notion worker.\n"
-            "Install it with:  pip install notion-client"
+            "Install it with:  pip install -r klaus/requirements-optional.txt"
         ) from None
 
     return Client(auth=token)

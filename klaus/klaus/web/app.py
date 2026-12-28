@@ -273,7 +273,9 @@ def create_app(
         log.info("Klaus %s ready. planner=%s", __version__, app.state.agent.planner_name)
         yield
 
-    app = FastAPI(title="Klaus", version=__version__, lifespan=lifespan)
+    # Klaus records its own traces; keep FastAPI request spans out of them.
+    app = FastAPI(title="Klaus", version=__version__, lifespan=lifespan,
+                  telemetry={"tracing": False, "metrics": False, "logs": False})
     app.state.agent = agent
     app.state.history = history
 

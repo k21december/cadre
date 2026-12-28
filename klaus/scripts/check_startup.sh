@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 if [ ! -x .venv/bin/python ]; then
   echo "== bootstrapping .venv"
   python3 -m venv .venv
-  .venv/bin/pip install -q -r requirements.txt -r requirements-dev.txt
+  .venv/bin/pip install -q -r requirements.txt -r requirements-dev.txt -r requirements-optional.txt
 fi
 PY=.venv/bin/python
 export KLAUS_PLANNER=demo
