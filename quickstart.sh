@@ -59,6 +59,10 @@ fi
 
 "$PY" "$ROOT/scripts/quickstart_demo.py"
 
+if [ -n "$(printenv CADRE_SETUP || true)" ]; then
+  exit 0
+fi
+
 cat <<'NEXT'
 
 Next steps:

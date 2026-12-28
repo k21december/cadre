@@ -31,34 +31,49 @@ Optional, only for real use:
 - **Claude Code**, installed and signed in, so Edith can build software and Karen can review drafts. Edith is designed for Linux with `cron` and `tmux`.
 - **Grok Bot**, if you want to talk to Jarvis in chat instead of typing commands.
 
-## 2. Try it for free
+## 2. Set up Cadre
 
 ```bash
-git clone https://github.com/k21december/cadre.git && cd cadre && ./quickstart.sh
+git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-The first run downloads what Cadre needs into its own private Python setup (`klaus/.venv`). It can take a few minutes. Later runs are faster. You don't need an account or an API key.
+The first run downloads what Cadre needs into its own private Python setup (`klaus/.venv`). It can take a few minutes. Later runs are faster. The wizard sets up all four helpers and checks that they work together. You can press **Enter** to skip any question and connect accounts later.
 
-The demo prints four sections:
+The wizard asks for:
+
+1. **An OpenAI API key** (optional). The key is hidden while you type and saved in `klaus/.env`, a private file that Git ignores.
+2. **A dashboard password** (optional), at least 12 characters long. It is saved in the same private file.
+3. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
+4. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
+
+It then shows the instructions to paste into Grok Bot if you want to use Jarvis from chat. If Node.js is installed, it also builds the local dashboard.
+
+At the end, the wizard runs a free demo:
 
 1. **Task bus:** Cadre writes five tasks to a temporary to-do list: one calculation, plus sending an email, buying a domain, deleting files and publishing a release.
 2. **Klaus demo planner:** Klaus answers `17 * 23 = 391` using its built-in offline mode.
 3. **Karen safety gate:** The four risky tasks are marked **HELD**. Nothing was sent, bought, deleted or published. You'll also see examples of actions that are approved, blocked or denied.
 4. **Mock-tool evaluation and trace replay:** Klaus runs five practice tasks with pretend tools and records each step.
 
-When you see **Cadre is ready**, the installation works. The demo deletes its temporary files afterward.
+When you see **Cadre setup is complete**, everything is installed. The demo deletes its temporary files afterward. Run `./setup.sh` again to add or change a key or password; it keeps your existing settings and tasks unless you replace them.
 
-## 3. Set it up for real use
+To install without questions, run `./setup.sh --non-interactive` (or `./setup.sh --yes`). Add `--skip-dashboard` if you don't want to build the dashboard. To run only the offline demo without changing your settings, run `./quickstart.sh`.
+
+## 3. Use it for real work
 
 Run these commands from the `cadre` folder.
 
-### Create your settings
+### Your settings
 
-```bash
-cp config.example.json config.json
-cp karen/rules.example.json karen/rules.json
-cp karen/RULES.example.md karen/RULES.md
-```
+Setup creates these files if they don't exist:
+
+| File | Purpose |
+|---|---|
+| `config.json` | Edith's spending limits and optional notifications |
+| `karen/rules.json`, `karen/RULES.md` | Karen's safety rules |
+| `.cadre/tasks.jsonl`, `.cadre/events.jsonl` | Jarvis's task list and event log |
+| `CLAUDE.md`, `HANDOFF.md`, `GOALS.md`, `.claude/settings.json`, `edith/services.conf` | Edith's instructions and supervisor settings |
+| `klaus/.env` | Your private API key and dashboard settings |
 
 Open `config.json` in a text editor. The main settings are:
 
@@ -67,7 +82,7 @@ Open `config.json` in a text editor. The main settings are:
 | `project_budget_usd` | `10` | Most Edith can spend on one new project |
 | `phase_budget_usd` | `4` | Most Edith can spend on one stage of a project |
 | `auto_push` | `false` | Leave this off so Edith doesn't upload finished work to GitHub automatically |
-| `ntfy_topic` | `your-alerts-topic` | Optional phone notifications. Change to `""` to turn them off, or use your own private [ntfy](https://ntfy.sh) topic |
+| `ntfy_topic` | empty | Optional phone notifications. Leave empty to keep them off, or use your own private [ntfy](https://ntfy.sh) topic |
 | `council_pin` | empty | Set a PIN if you use phone approvals |
 
 Your personal settings are ignored by Git, so they won't be uploaded with the project.
@@ -84,20 +99,14 @@ klaus/.venv/bin/python jarvis/bus.py list
 
 `add` puts a task on the list, `run` does the waiting tasks, and `list` shows what happened.
 
-To use a real AI model, enter your OpenAI key. The command below hides the key while you paste it:
-
-```bash
-read -rsp "OpenAI API key: " OPENAI_API_KEY && echo && export OPENAI_API_KEY
-```
-
-Then add a task and run it with the live model:
+To use a real AI model, enter your OpenAI key during `./setup.sh`. If you skipped it, run `./setup.sh` again. Then add a task and run it with the live model:
 
 ```bash
 klaus/.venv/bin/python jarvis/bus.py add klaus "What is 15 percent of 240?"
 klaus/.venv/bin/python jarvis/bus.py run --planner openai
 ```
 
-The key lasts only for the current terminal window. Never save it in a file that you upload to GitHub.
+Klaus reads the key saved in `klaus/.env`. Never upload that file to GitHub.
 
 For browser tasks, install the browser once:
 
@@ -118,15 +127,9 @@ Klaus still checks each tool before using it.
 Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
 
 1. Install [Node.js](https://nodejs.org/) (which includes npm) if you don't have it. It's needed to build the dashboard the first time.
-2. Run the quickstart if you haven't already. Then, from the `cadre` folder, run:
-
-   ```bash
-   bash klaus/scripts/start_local.sh
-   ```
-
-   The first run builds the dashboard, creates `klaus/.env`, and stops so you can set a password.
-3. Open `klaus/.env` in a text editor. Set `KLAUS_OWNER_EMAIL` to the email you want to sign in with, and set `KLAUS_OWNER_PASSWORD` to your own password of at least 12 characters. Git ignores this file.
-4. Run the same command again:
+2. Run `./setup.sh` if you haven't already, and choose a dashboard password of at least 12 characters. If you already ran it, run it again to add a password.
+3. The default sign-in email is `owner@example.com`. To use a different one, change `KLAUS_OWNER_EMAIL` in `klaus/.env`. Git ignores this file.
+4. From the `cadre` folder, run:
 
    ```bash
    bash klaus/scripts/start_local.sh
@@ -238,10 +241,10 @@ Phone approvals are optional. To enable them, set your own private `ntfy_topic` 
 
 | Problem | What to do |
 |---|---|
-| `python3` is missing or too old | Install Python 3.11 or newer. If it's installed under another name, run `PYTHON=python3.12 ./quickstart.sh`. |
-| Could not create a virtual environment | On Debian or Ubuntu, run `sudo apt install python3-venv`, then run `./quickstart.sh` again. |
-| Permission denied | Run `bash quickstart.sh`. |
-| Dependency installation failed | Check your internet connection and run `./quickstart.sh` again. The script prints the installation error. |
+| `python3` is missing or too old | Install Python 3.11 or newer. If it's installed under another name, run `PYTHON=python3.12 ./setup.sh`. |
+| Could not create a virtual environment | On Debian or Ubuntu, run `sudo apt install python3-venv`, then run `./setup.sh` again. |
+| Permission denied | Run `bash setup.sh`. |
+| Dependency installation failed | Check your internet connection and run `./setup.sh` again. The script prints the installation error. |
 | No such file or directory | Go back to the `cadre` folder (`cd cadre`) and try again. |
 | Klaus gives a limited answer | The offline demo only handles simple tasks. Set your OpenAI key and use `--planner openai`. |
 | "owner-only tool" | Browser and web tools need a direct Klaus run with `--owner`, as shown above. |

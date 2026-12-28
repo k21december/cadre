@@ -6,7 +6,7 @@ This folder contains my code and instructions around Grok Bot. It has no Grok co
 
 ## Task bus
 
-Run `./quickstart.sh` from the repository root first. Then, from the same directory:
+Run `./setup.sh` from the repository root first. Then, from the same directory:
 
 ```bash
 klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"

@@ -4,15 +4,19 @@
 
 **New to Cadre?** Follow the [step-by-step manual](MANUAL.md).
 
-## Quickstart
+## Setup
 
-Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.
+Requires Linux or macOS, Git, and Python 3.11 or newer. Node.js is optional and lets setup build the local dashboard.
 
 ```bash
-git clone https://github.com/k21december/cadre.git && cd cadre && ./quickstart.sh
+git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-This creates a virtual environment in `klaus/.venv` (or reuses an existing one) and runs an offline demo: tasks go through the file-backed bus, Klaus solves a goal with its demo planner, Karen holds risky actions, and a sample of mock-tool evaluations records OpenTelemetry traces. The demo cleans up its temporary files. Run `./quickstart.sh` again anytime.
+The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules, and builds the local dashboard when Node.js is available. It asks for your optional OpenAI API key and dashboard password (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
+
+For an unattended installation, run `./setup.sh --non-interactive`. To run only the offline demo, use `./quickstart.sh`.
+
+The demo creates a virtual environment in `klaus/.venv` (or reuses an existing one) and runs offline: tasks go through the file-backed bus, Klaus solves a goal with its demo planner, Karen holds risky actions, and a sample of mock-tool evaluations records OpenTelemetry traces. The demo cleans up its temporary files. Run `./quickstart.sh` again anytime.
 
 ## Architecture
 
@@ -50,19 +54,19 @@ Jarvis runs on Grok and Edith runs on Claude Code. This repository contains the 
 
 Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
 
-After the quickstart, run this from the repository root:
+After setup, run this from the repository root:
 
 ```bash
 bash klaus/scripts/start_local.sh
 ```
 
-The first run needs Node.js and npm to build the dashboard. It creates `klaus/.env` and stops; set `KLAUS_OWNER_PASSWORD` in that file to your own password of at least 12 characters, then run the command again. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and sign in with `KLAUS_OWNER_EMAIL` (default `owner@example.com`) and your password.
+Setup builds the dashboard when Node.js and npm are available. If you skipped the dashboard password, run `./setup.sh` again and choose one of at least 12 characters (or set `KLAUS_OWNER_PASSWORD` in `klaus/.env`). Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and sign in with `KLAUS_OWNER_EMAIL` (default `owner@example.com`) and your password.
 
 The dashboard covers Klaus runs started in the dashboard. For the whole task bus, including Edith builds and tasks held by Karen, use `klaus/.venv/bin/python jarvis/bus.py list`. See the [manual](MANUAL.md#local-dashboard) for a walkthrough.
 
 ## Use the task bus
 
-After the quickstart, dispatch tasks yourself from the repository root:
+After setup, dispatch tasks yourself from the repository root:
 
 ```bash
 klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
@@ -71,9 +75,11 @@ klaus/.venv/bin/python jarvis/bus.py run
 klaus/.venv/bin/python jarvis/bus.py list
 ```
 
-Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. Klaus uses the offline demo planner by default; add `--planner openai` to `run` and set `OPENAI_API_KEY` to use a live model. See [Jarvis](jarvis/README.md) for connecting Grok Bot and dispatching builds to Edith.
+Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. Klaus uses the offline demo planner by default; add `--planner openai` to `run` to use a live model with the OpenAI key saved during setup. See [Jarvis](jarvis/README.md) for connecting Grok Bot and dispatching builds to Edith.
 
 ## Connect the full setup
+
+`./setup.sh` prepares all four components. To connect or change an individual component later:
 
 | Component | Setup |
 |---|---|
@@ -86,7 +92,7 @@ Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. 
 klaus/.venv/bin/pip install -r klaus/requirements.txt -r klaus/requirements-dev.txt
 ```
 
-Copy `config.example.json` to `config.json` to set your own budget caps and notification settings. More examples: [workflows](workflows/README.md).
+Edit `config.json` to change your budget caps and notification settings. More examples: [workflows](workflows/README.md).
 
 ## Results
 

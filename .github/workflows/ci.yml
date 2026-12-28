@@ -44,7 +44,7 @@ jobs:
       - name: jarvis, karen and edith
         run: .venv/bin/python -m pytest -q jarvis karen edith
       - name: check shell scripts
-        run: bash -n quickstart.sh edith/*.sh edith/hooks/*.sh
+        run: bash -n setup.sh quickstart.sh edith/*.sh edith/hooks/*.sh
 
   quickstart:
     runs-on: ubuntu-24.04
@@ -54,3 +54,35 @@ jobs:
         with:
           python-version: "3.12"
       - run: ./quickstart.sh
+
+  setup:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: full setup
+        run: ./setup.sh --non-interactive < /dev/null
+      - name: check generated files and rerun
+        run: |
+          test -f config.json
+          test -f karen/rules.json
+          test -f karen/RULES.md
+          test -f .cadre/tasks.jsonl
+          test -f .cadre/events.jsonl
+          test -f .claude/settings.json
+          test -f klaus/web/dist/index.html
+          test "$(stat -c %a klaus/.env)" = 600
+          git check-ignore -q klaus/.env config.json
+          klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
+          cp .cadre/tasks.jsonl /tmp/cadre-tasks-before.jsonl
+          cp config.json /tmp/cadre-config-before.json
+          ./setup.sh --yes < /dev/null
+          cmp .cadre/tasks.jsonl /tmp/cadre-tasks-before.jsonl
+          cmp config.json /tmp/cadre-config-before.json
+          klaus/.venv/bin/python jarvis/bus.py run
+          git diff --exit-code

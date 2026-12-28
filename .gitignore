@@ -5,6 +5,8 @@ node_modules/
 config.json
 secrets.env
 .env
+.env.*
+!.env.example
 /CLAUDE.md
 /HANDOFF.md
 /GOALS.md
