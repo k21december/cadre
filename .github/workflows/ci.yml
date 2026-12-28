@@ -73,7 +73,8 @@ jobs:
           test -f .cadre/events.jsonl
           test -f .claude/settings.json
           test "$(stat -c %a klaus/.env)" = 600
-          git check-ignore -q klaus/.env config.json
+          git check-ignore -q klaus/.env
+          git check-ignore -q config.json
           klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
           cp .cadre/tasks.jsonl /tmp/cadre-tasks-before.jsonl
           cp config.json /tmp/cadre-config-before.json
