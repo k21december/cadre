@@ -7,7 +7,7 @@ STATUS: functional
 ``python:3.12-slim`` container and returns exit code, stdout and stderr.
 Nothing from the host is mounted and no host environment variable is passed.
 The flags (see ``sandbox_flags``) and what each one stops are listed in
-EXPLAIN.md, Phase 5. ``tests/test_sandbox.py`` tries to break out of it.
+DESIGN.md ("Sandbox"). ``tests/test_sandbox.py`` tries to break out of it.
 
 Network is off unless the call sets ``network: true``; that argument makes
 the agent ask for an approval first (``x-klaus-approve-if`` in the schema).
@@ -52,7 +52,7 @@ def docker_cmd() -> tuple[str, ...]:
 
 
 def sandbox_flags(name: str, network: bool) -> list[str]:
-    """The ``docker run`` flags. Each one is explained in EXPLAIN.md, Phase 5."""
+    """The ``docker run`` flags. Each one is explained in DESIGN.md."""
     return [
         "run", "--rm", "-i", "--name", name,
         "--network", "bridge" if network else "none",

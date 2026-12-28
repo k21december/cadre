@@ -53,3 +53,9 @@ def test_both_sides_of_a_ratio_are_checked(tmp_path: Path) -> None:
     ok = "50/50 goals ok at 9.7 tasks/s ([run](results/loadtest-2026-12-14.json)).\n"
     assert errors(tmp_path, ok) == []
     assert len(errors(tmp_path, ok.replace("50/50", "50/51"))) == 1
+
+
+def test_cadre_readme_links_resolve_to_each_folders_results(tmp_path: Path) -> None:
+    assert errors(tmp_path, "Success 80.0% ([run](klaus/results/baseline-live.json)).\n") == []
+    out = errors(tmp_path, "Success 80.0% ([run](cami/results/nope.json)).\n")
+    assert len(out) == 1 and "does not exist" in out[0]

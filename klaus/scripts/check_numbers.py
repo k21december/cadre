@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Every metric in README.md, RESUME_NOTES.md and RESUME_FACTS.md must come from a committed results file.
+"""Every metric in this README and the Cadre README one level up must come from a committed results file.
 
 For each line (a table row counts as one line) that holds a metric, the line
-must link at least one file under results/ that exists, and each metric's
+must link at least one file under a results/ folder that exists, and each metric's
 value must appear in one of the linked files, or be a value that
 scripts/render_results.py computed from files that are all linked there.
 
@@ -13,7 +13,7 @@ STRIP below: dates, versions, model names, ports, phone viewport sizes,
 recall@k's k, p50/p95, xN repeat counts, phase numbers, config flags written
 in inline code, link targets. Headings and fenced code are skipped.
 
-    python scripts/check_numbers.py [FILE ...]   # default README.md RESUME_NOTES.md
+    python scripts/check_numbers.py [FILE ...]   # default README.md ../README.md
 """
 
 from __future__ import annotations
@@ -27,8 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import render_results  # noqa: E402
 
-FILES = ("README.md", "RESUME_NOTES.md", "RESUME_FACTS.md")
-LINK = re.compile(r"\]\(((?:\.\./)?results/[^)#\s]+)\)")
+FILES = ("README.md", "../README.md")
+# results/..., ../results/... (docs/) or <folder>/results/... (the Cadre README).
+LINK = re.compile(r"\]\(((?:\.\./|[\w-]+/)?results/[^)#\s]+)\)")
 # Removed before looking for metrics: the explicit allowlist of non-metric numbers.
 STRIP = [
     r"\[[^\]]*\.(?:json|md|png|txt)(?=\])",  # link text that is a file name
@@ -129,8 +130,9 @@ def check_file(path: Path, derived: list[tuple[float, frozenset[str]]]) -> list[
         found = metrics_in(line)
         if not found:
             continue
-        links = sorted({m.lstrip("./") if m.startswith("../") else m for m in LINK.findall(line)})
-        links = [lk[3:] if lk.startswith("../") else lk for lk in links]
+        links = sorted({re.sub(r"^(\.\./|klaus/)", "", m) for m in LINK.findall(line)})
+        # Another folder's results (cami/results/...) sit next to this one.
+        links = [lk if lk.startswith("results/") else f"../{lk}" for lk in links]
         missing = [lk for lk in links if not (ROOT / lk).exists()]
         if not links:
             errors.append(f"{path.name}:{n}: metric {found[0][0]}{found[0][1]} but no results/ link")
@@ -153,7 +155,7 @@ def main(argv: list[str]) -> int:
     for e in errors:
         print("FAIL", e)
     if not errors:
-        print(f"check_numbers: every metric in {', '.join(p.name for p in paths)} "
+        print(f"check_numbers: every metric in {', '.join(argv or FILES)} "
               "links to a results file that holds it")
     return 1 if errors else 0
 

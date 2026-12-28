@@ -8,7 +8,7 @@ and the vector itself as a float32 BLOB. A search loads the user's vectors
 into one numpy matrix and takes dot products with the (unit-length) query
 vector. At hundreds or a few thousand notes per user that is a sub-millisecond
 matrix product, so no vector database (and no extra service to run) is needed.
-EXPLAIN.md, Phase 5 has the numbers.
+results/memory-2026-12-14.json has the numbers.
 
 Two embedders:
 

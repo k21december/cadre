@@ -13,4 +13,3 @@ web/dist
 .env
 results
 .build
-BUILDLOG.md

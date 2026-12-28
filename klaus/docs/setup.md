@@ -33,7 +33,7 @@ If the Docker daemon isn't running: `sudo dockerd >/tmp/dockerd.log 2>&1 &`. The
 
 ## Run without Docker
 
-From the repo root. This block needs no keys: without `OPENAI_API_KEY` the demo planner answers.
+From this folder (`klaus/` in the Cadre repo). This block needs no keys: without `OPENAI_API_KEY` the demo planner answers.
 
 ```bash title=step
 python3 -m venv .venv

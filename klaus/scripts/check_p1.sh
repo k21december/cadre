@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PY=.venv/bin/python; [ -x "$PY" ] || PY=python3
 
-echo "== tasks, baselines, history, EXPLAIN"
+echo "== tasks, baselines, history"
 "$PY" - <<'PYEOF'
 import json, sys
 from collections import Counter
@@ -50,9 +50,6 @@ for name in ("baseline-mock", "baseline-live"):
 hist = Path("results/history.md")
 if not hist.exists() or "baseline-live.json" not in hist.read_text() or "baseline-mock.json" not in hist.read_text():
     fail.append("results/history.md missing or lacks baseline rows")
-explain = Path("EXPLAIN.md")
-if not explain.exists() or "Phase 1" not in explain.read_text():
-    fail.append("EXPLAIN.md has no Phase 1 section")
 for f in fail: print("FAIL", f)
 sys.exit(1 if fail else 0)
 PYEOF

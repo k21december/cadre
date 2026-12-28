@@ -22,9 +22,9 @@ EXPECT="4 words, 19 characters"
 work=$(mktemp -d -t klaus-fresh-XXXXXX)
 log="$work/run.log"
 start=$SECONDS
-git clone -q "$PWD" "$work/klaus"
-cd "$work/klaus"
-echo "fresh_clone_test: cloned $(git rev-parse --short HEAD) into $work/klaus"
+git clone -q "$(git rev-parse --show-toplevel)" "$work/cadre"
+cd "$work/cadre/klaus"
+echo "fresh_clone_test: cloned $(git rev-parse --short HEAD) into $work/cadre"
 # Extracted from the clone's own docs, so this tests what a reader would see.
 python3 scripts/doc_steps.py docs/setup.md docs/custom-tool.md > "$work/steps.sh"
 echo "fresh_clone_test: $(grep -c . "$work/steps.sh") lines of doc steps"
