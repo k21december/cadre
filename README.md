@@ -1,6 +1,11 @@
-# Cadre: Multi-Agent AI Platform (formerly Klaus)
+# Cadre: Grok Bot Local Harness (formerly Klaus)
 
-Cadre is a small team of AI agents that share one task board. You ask for something once. The right agent does the work, a reviewer checks it, and nothing is sent, bought or published until you say yes.
+Cadre is an **open-source local harness for Grok Bot & coding agents**. A thin orchestrator plans the work, local workers execute it, and a separate reviewer controls what can leave the system. It is built for Grok Bot + Claude Code and works with any orchestrator or worker that can read and write the task bus.
+
+- **Dispatch.** [Jarvis](jarvis/README.md), running on Grok Bot, splits a request into tasks and writes them to a file-backed task bus, `tasks.jsonl`. It reads progress and results from the event log, keeping the orchestrator lightweight.
+- **Local workers.** [Edith](edith/README.md) runs Claude Code for builds and code changes, [Klaus](klaus/README.md) handles browser automation with Playwright, [Cami](cami/README.md) provides voice control (median 610 ms in a [three-turn recording](cami/results/voice-3turn.json)), and scripts run routine jobs.
+- **Out-of-band safety.** [Karen](karen/README.md) is a separate default-deny reviewer. A rule-based gate checks actions before they leave the system, and anything without an explicit rule waits for your approval. The underlying tool-execution policy blocked all 264 prompt-injection attempts in the [saved evaluation runs](klaus/results/injection-summary.json).
+- **Evaluation and replay.** A 51-task evaluation suite uses mock tools to gate changes. Live-model success rose from 79.2% to 87.5% after adding retries ([before](klaus/results/2026-12-13-all-openai-phase3-before.json), [after](klaus/results/2026-12-13-all-openai-phase3-retry.json)). The repository has 576 tests, and OpenTelemetry traces let you replay each run in the React console.
 
 I built it to run my own projects from a laptop or a phone. It grew out of Klaus, a tool-using agent I have been building since July 2026, which is now the engine at its core.
 

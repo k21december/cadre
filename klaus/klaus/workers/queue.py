@@ -231,6 +231,9 @@ class Consumer:
         self.block_ms = block_ms
         self.handled = 0
         ensure_group(client)
+        # Register idle consumers immediately. Redis 7 only creates them when a
+        # message is delivered, while Redis 8 creates them on the first read.
+        client.xgroup_createconsumer(STREAM, GROUP, self.name)
 
     def run_forever(self) -> None:
         log.info("consumer %s started", self.name)
