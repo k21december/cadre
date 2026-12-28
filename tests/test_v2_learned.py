@@ -22,7 +22,8 @@ PROMPT = 'find "blue lamp" in the shop catalog'
 
 def el(role, name, **more):
     base = {"role": role, "name": name, "aria": "", "label": "", "testid": "", "field": "",
-            "id": "", "css": f"body > {role}-{name}", "href": "", "submits": False, "formText": ""}
+            "id": "", "css": f"body > {role}-{name}", "href": "", "submits": False, "formText": "",
+            "nav": ""}
     return {**base, **more}
 
 
@@ -30,7 +31,7 @@ class Site:
     """Two pages. ``redesign()`` renames the catalog link and moves it."""
 
     def __init__(self):
-        self.link = el("link", "Catalog", id="nav-cat", href="/catalog")
+        self.link = el("link", "Catalog", id="nav-cat", href="/catalog", nav=HOME + "catalog")
         self.pages = {
             HOME: ([self.link], "Welcome to the shop", {"Catalog": HOME + "catalog",
                                                         "Products": HOME + "catalog"}),
@@ -186,6 +187,31 @@ def test_gate_stops_discovery_and_every_replay(tmp_path, button):
     assert asked and said_no.status == "waiting-approval" and len(driver.acted) == 1
 
 
+@pytest.mark.parametrize("control", [
+    el("button", "Complete order"), el("button", "Deactivate account"),
+    el("button", "Continue"), el("checkbox", "Remember"), el("disclosure", "More"),
+    el("link", "Next", href="#"), el("link", "Goodbye", href="javascript:go()"),
+    el("link", "Deactivate account", href="/a", nav=HOME + "a"),
+])
+def test_gate_is_default_deny(tmp_path, control):
+    site = Site()
+    site.pages[HOME][0].append(control)
+    res, _ = discover(tmp_path, site, "tidy up", (("click", {"ref": "@" + control["name"]}),))
+    assert res.status == "waiting-approval", res.output
+
+
+def test_choosing_from_a_dropdown_and_inventing_an_address_are_gated(tmp_path):
+    site = Site()
+    site.pages[HOME][0].append(el("select", "Action"))
+    res, store = discover(tmp_path, site, "tidy up",
+                          (("type", {"ref": "@Action", "text": "Close it"}),))
+    assert res.status == "waiting-approval"
+    again, driver = run(tmp_path, store, res.workflow, site, {"action": "Close it"})
+    assert again.status == "waiting-approval" and driver.acted == []
+    res, _ = discover(tmp_path, Site(), "look around", (("open", {"url": HOME + "account/x9"}),))
+    assert res.status == "waiting-approval"
+
+
 def test_gate_reads_the_live_page_not_the_playbook(tmp_path):
     """A repair that lands on a destructive control, or an edited file, is still gated."""
     first, store = discover(tmp_path, Site())
@@ -267,3 +293,21 @@ def test_real_klaus_browser_end_to_end(tmp_path, monkeypatch):
     healed = again(lambda tier: Scripted("Products"))
     assert (healed.status, healed.healed) == ("waiting-approval", [1]), healed.output
     assert again(no_model).tokens == 0
+
+    # A link is followed by address, so its click handler never runs; a button that is in
+    # no form and has a harmless name is still not clicked without a yes.
+    (pages / "index.html").write_text(
+        '<html><body><a href="/catalog" onclick="location=\'/gone\';return false">Catalog</a>'
+        '</body></html>')
+    (pages / "catalog.html").write_text(
+        '<html><body><h1>Catalog listing</h1>'
+        '<button type="button" onclick="location=\'/gone\'">Goodbye</button></body></html>')
+    driver = browser()
+    try:
+        res = learned.learn("say goodbye", driver=driver, domains=["shop.test"], start_url=HOME,
+                            provider=Scripted(SEARCH[0], ("click", {"ref": "@Goodbye"})),
+                            store=store, tracer=tracer())
+        assert res.status == "waiting-approval", res.output
+        assert driver.url() == HOME + "catalog"
+    finally:
+        driver.close()

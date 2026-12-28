@@ -81,9 +81,9 @@ Do a website task once with a model. Repeats run from a saved playbook with no m
 - **Record.** Every verified browser step (URL pattern, ARIA and DOM selectors, parameter names, checks) is written to an OpenTelemetry trace, then compiled into `workflows/learned/*.json`, indexed by intent and domain.
 - **Parameters.** Quote a value in the prompt, or let the model type a word from it. Typed values are never saved. Values that were not in the prompt are passed with `--param name=value`.
 - **Repair.** If a site changes and a selector misses, only that step goes to a model (DumE's cheap tier first), and the playbook is re-saved if the run gets through.
-- **Karen's gate.** Anything that buys, pays, submits, sends, deletes and the like stops there. Only typing `yes` at the terminal continues, and Klaus never completes a purchase. The check reads the live page on every run.
+- **Karen's gate (default-deny).** Only typing into a text field and following a plain link run on their own. Every button, checkbox, dropdown, script link, form submit, unlisted address, and any link with risky words stops there. Only typing `yes` at the terminal continues, and Klaus never completes a purchase. The check reads the live page on every run.
 
-Limits: Klaus starts a fresh browser and never logs in, so pages behind a sign-in (food delivery accounts, course portals) do not work yet. The gate recognizes English labels and form submissions; a site that changes data on a plain link with an unrelated name is not detected. To use an installed Chrome instead of Playwright's Chromium, set `BROWSER_CHANNEL=chrome`.
+Limits: Klaus starts a fresh browser and never logs in, so pages behind a sign-in (food delivery accounts, course portals) do not work yet. Because every button is gated, a task that needs buttons asks on each replay. Links are followed by address, so their click handlers never run (some script-driven sites will not work). A site that changes data when a plain address is merely visited, under words not on the risky list, is not detected; neither is a text field that acts as you type through a GET request. To use an installed Chrome instead of Playwright's Chromium, set `BROWSER_CHANNEL=chrome`.
 
 ## Traces
 

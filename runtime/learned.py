@@ -6,8 +6,10 @@
 3. ``replay``: the playbook runs with no model. If a step's selectors all miss, only that
    step is sent to a model to repair, and the playbook is re-saved once the run passes.
 
-Karen's gate is default-deny before anything that buys, submits, sends or deletes. It is
-decided from the live page on every run, never from the playbook, so an edited file or a
+Karen's gate is default-deny. Only two things run without the owner's yes: typing into a
+text field, and following a plain link (by its address, so no click handler runs) whose words
+are not risky. Every button, checkbox, dropdown, script link and unlisted address is gated.
+The gate is decided from the live page on every run, never from the playbook, so an edited file or a
 changed site cannot turn a harmless step into an ungated one. Typed values are never stored:
 not in the trace and not in the playbook.
 """
@@ -20,7 +22,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import (parse_qsl, quote, quote_plus, urlencode, urljoin, urlsplit,
+                          urlunsplit)
 
 from karen.karen_gate import decide_v2, is_tainted
 from telemetry.otel import Tracer
@@ -35,7 +38,10 @@ OUTPUT_CHARS = 4000
 RISKY = re.compile(
     r"\b(buy|checkout|check ?out|place (an |my |your )?order|order now|pay|payment|purchase|"
     r"subscribe|unsubscribe|submit|send|delete|remove|confirm|publish|post|transfer|donate|"
-    r"book|reserve|withdraw|cancel|apply|sign|enrol+|drop|accept|agree)\b", re.I)
+    r"book|reserve|withdraw|cancel|apply|sign|enrol+|drop|accept|agree|complete|finali[sz]e|"
+    r"finish|deactivate|disable|terminate|close (my |your |the )?account|erase|wipe|destroy|"
+    r"revoke|reset|unenrol+|unregister|log ?out|approve|reject|archive|trash|upgrade|downgrade|"
+    r"renew|redeem|claim|join|leave)\b", re.I)
 SECRET_QUERY = re.compile(r"token|session|sid$|auth|key|secret|sig|code|pass|email|user", re.I)
 
 # Mark every visible interactive element (not only those in view) and describe it.
@@ -50,6 +56,13 @@ DESCRIBE_JS = r"""
       parts.unshift(n.tagName.toLowerCase() + ':nth-of-type(' + (same.indexOf(n) + 1) + ')');
     }
     return 'body > ' + parts.join(' > ');
+  };
+  // A plain link: a real <a> to another http(s) document. Anything else is "a button".
+  const plain = el => {
+    const raw = (el.getAttribute('href') || '').trim();
+    const role = el.getAttribute('role');
+    return el.tagName === 'A' && raw && !raw.startsWith('#') && (!role || role === 'link') &&
+      !el.hasAttribute('download') && /^https?:$/.test(el.protocol) ? el.href : '';
   };
   const out = [];
   for (const el of document.body.querySelectorAll(
@@ -70,7 +83,7 @@ DESCRIBE_JS = r"""
     const submits = !!el.form && ((tag === 'BUTTON' && (type === '' || type === 'submit')) ||
                                   (tag === 'INPUT' && (type === 'submit' || type === 'image')));
     el.setAttribute('data-klaus-ref', String(out.length + 1));
-    out.push({ref: out.length + 1, role, name, aria, label,
+    out.push({ref: out.length + 1, role, name, aria, label, nav: plain(el),
       testid: el.getAttribute('data-testid') || '', field: el.getAttribute('name') || '',
       id: el.id || '', css: path(el), href: el.getAttribute('href') || '', submits,
       formText: submits && form ? clean([form.getAttribute('action'), form.id,
@@ -111,6 +124,11 @@ class KlausDriver:
         return self.worker.run("extract", ref=ref)
 
     def act(self, op: str, ref: int, value: str | None = None) -> None:
+        if op == "click":
+            nav = next((e["nav"] for e in self.elements() if e["ref"] == ref), "")
+            if nav:  # go to the address: the page's click handlers never run
+                self.open(nav)
+                return
         args = {"ref": ref, **({"text": value} if op == "type" else {})}
         self.worker.run(op, **args)
 
@@ -202,14 +220,32 @@ def resolve(step: dict, elements: list[dict], params: dict[str, str]) -> dict | 
 
 
 def risk(el: dict) -> str | None:
-    """Why the live element needs the owner's OK, or None."""
+    """Why clicking the live element needs the owner's OK, or None. Default-deny: only a
+    plain link with no risky words passes."""
     if el.get("submits"):
         return "submits a form"
-    if el.get("role") in ("textbox", "select") and not el.get("href"):
-        return None  # choosing or typing sends nothing
     words = " ".join(str(el.get(k, "")) for k in ("name", "aria", "href", "formText", "testid"))
     hit = RISKY.search(re.sub(r"[_\-/?=&.]+", " ", words))
-    return f"looks like '{hit.group(0).lower()}'" if hit else None
+    if hit:
+        return f"looks like '{hit.group(0).lower()}'"
+    return None if el.get("nav") else "not a plain link, so what it does is unknown"
+
+
+def step_risk(op: str, el: dict) -> str | None:
+    if op == "type":
+        return "choosing an option can apply it at once" if el["role"] == "select" else None
+    return risk(el) or ("form submission" if op == "submit" else None)
+
+
+def open_risk(url: str, elements: list[dict]) -> str | None:
+    """A jump after the start page must be the site root or a safe link now on the page."""
+    p = urlsplit(url)
+    if url_risk(url):
+        return url_risk(url)
+    if (p.path in ("", "/") and not p.query) or any(
+            e.get("nav") == url and not risk(e) for e in elements):
+        return None
+    return "address is not a link on this page"
 
 
 def url_risk(url: str) -> str | None:
@@ -356,24 +392,26 @@ def learn(prompt: str, *, driver: Any, provider: Provider, domains: list[str], t
                     break
                 if call.name == "open":
                     url = str(args["url"])
-                    why = url_risk(url)
+                    url = urljoin(driver.url(), url) if url.startswith("/") else url
+                    url = url if "://" in url else "https://" + url
+                    why = None if url == start_url else open_risk(url, driver.elements())
                     if why and not gate("open a URL", why, urlsplit(url).hostname or "", origin,
                                         tracer, approve):
                         add("open", url=url, expect=url, gated=True)
                         res.status, res.output = "waiting-approval", f"Karen gate: {why}."
                         break
                     driver.open(url)
-                    add("open", url=url if "://" in url else driver.url(), expect=driver.url())
+                    add("open", url=url, expect=driver.url())
                 elif call.name in ("click", "type", "submit"):
                     el = next((e for e in driver.elements() if e["ref"] == int(args["ref"])), None)
                     if el is None:
                         raise StepFailed(f"no element [{args['ref']}]")
-                    on, why = driver.url(), None
-                    if call.name != "type":
-                        why = risk(el) or ("form submission" if call.name == "submit" else None)
+                    on, why = driver.url(), step_risk(call.name, el)
                     if why and not gate(f"{call.name} '{parametrize(el['name'], values)}'", why,
                                         urlsplit(on).hostname or "", origin, tracer, approve):
-                        add(call.name, el=el, on=on, expect=on, gated=True)
+                        extra = ({"param": param_for(el, str(args["text"]))}
+                                 if call.name == "type" else {})
+                        add(call.name, el=el, on=on, expect=on, gated=True, **extra)
                         res.status = "waiting-approval"
                         res.output = f"Stopped before '{el['name']}': {why}. Nothing was sent."
                         break
@@ -577,7 +615,7 @@ def replay(playbook: dict, *, driver: Any, tracer: Tracer, params: dict[str, str
                 with tracer.span("browser.step", {"browser.index": i, "browser.op": op}) as sp:
                     if op == "open":
                         url = fill(step["url"], {k: quote(v, safe="") for k, v in params.items()})
-                        why = url_risk(url)
+                        why = url_risk(url) if i == 0 else open_risk(url, driver.elements())
                         if why and not gate("open a URL", why, urlsplit(url).hostname or "",
                                             origin, tracer, approve):
                             res.status = "waiting-approval"
@@ -619,21 +657,21 @@ def replay(playbook: dict, *, driver: Any, tracer: Tracer, params: dict[str, str
                             output.append(driver.text(el["ref"] if el else None))
                             continue
                         act = op
-                        if op != "type":
-                            why = risk(el) or ("recorded as gated" if step.get("gated") else None)
-                            if why:
-                                label = f"{op} '{parametrize(el['name'], params)}'"
-                                if not gate(label, why, urlsplit(driver.url()).hostname or "",
-                                            origin, tracer, approve):
-                                    res.status = "waiting-approval"
-                                    res.output = (f"Stopped before '{el['name']}': {why}. "
-                                                  "Nothing was sent.")
-                                    if healed:  # keep the repair, still gated next time
-                                        step["selectors"] = selectors_for(el, params)
-                                        step["gated"] = True
-                                        res.healed.append(i)
-                                    break
-                                act = "submit" if el["submits"] else op
+                        why = step_risk(op, el) or ("recorded as gated" if step.get("gated")
+                                                    else None)
+                        if why:
+                            label = f"{op} '{parametrize(el['name'], params)}'"
+                            if not gate(label, why, urlsplit(driver.url()).hostname or "",
+                                        origin, tracer, approve):
+                                res.status = "waiting-approval"
+                                res.output = f"Stopped before '{el['name']}': {why}. Nothing was sent."
+                                if healed:  # keep the repair, still gated next time
+                                    step["selectors"] = selectors_for(el, params)
+                                    step["gated"] = True
+                                    res.healed.append(i)
+                                break
+                            if op != "type" and el["submits"]:
+                                act = "submit"
                         try:
                             driver.act(act, el["ref"],
                                        params[step["param"]] if op == "type" else None)
