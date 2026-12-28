@@ -1,0 +1,7 @@
+{"source": "cami", "project": "x", "purpose": "research", "cost_usd": 0.10}
+{"source": "cami", "project": "x", "purpose": "research", "cost_usd": 0.20}
+{"source": "cami", "project": "x", "purpose": "draft", "cost_usd": 0.30}
+{"source": "cami", "project": "x", "purpose": "debug", "cost_usd": 0.40}
+{"source": "cami", "project": "x", "purpose": "teach", "cost_usd": 0.50}
+not json
+{"source": "cami", "project": "x", "purpose": "no cost"}

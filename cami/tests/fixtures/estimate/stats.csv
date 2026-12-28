@@ -1,0 +1,9 @@
+date,project,phase,engine,outcome,cost,attempts
+2026-12-01,alpha,Phase 1: setup,claude,done,1.00,1
+2026-12-01,alpha,Phase 2: core,claude,check-failed,2.00,1
+2026-12-01,alpha,Phase 2: core,claude,done,1.00,2
+2026-12-02,beta,Phase 1: setup,claude,done,2.00,1
+2026-12-02,beta,Phase 2: core,claude,done,4.00,1
+2026-12-02,beta,Phase 3: ship,claude,done,5.00,1
+date,project,phase,engine,outcome,cost,attempts
+2026-12-03,beta,Phase 4: junk,claude,errored,n/a,1
