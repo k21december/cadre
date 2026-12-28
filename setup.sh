@@ -93,7 +93,7 @@ else
 fi
 
 echo
-echo "== 3/5  Configure Jarvis, Edith and Karen =="
+echo "== 3/5  Configure Jarvis, Edith, Karen and DumE =="
 "$PY" "$ROOT/scripts/setup_config.py" init
 
 echo
@@ -115,6 +115,24 @@ if [ "$INTERACTIVE" = 1 ]; then
     echo "  OpenAI: skipped; existing settings kept."
   fi
   SECRET=""
+
+  echo "DumE does bulk triage and routine work on a free or cheap OpenAI-compatible model."
+  echo "  NVIDIA Nemotron: https://integrate.api.nvidia.com/v1   Local Ollama: http://localhost:11434/v1"
+  DUME_URL=""
+  printf '%s' "DumE endpoint URL (Enter to skip): "
+  IFS= read -r DUME_URL || DUME_URL=""
+  if [ -n "$DUME_URL" ]; then
+    DUME_NAME=""
+    printf '%s' "Model name (Enter for Nemotron on NVIDIA; required elsewhere): "
+    IFS= read -r DUME_NAME || DUME_NAME=""
+    ask_secret "DumE API key (hidden, Enter if none): "
+    if ! printf '%s\n%s\n%s\n' "$DUME_URL" "$DUME_NAME" "$SECRET" | "$PY" "$ROOT/scripts/setup_config.py" save-dume; then
+      echo "  DumE: not saved. Run ./setup.sh again to retry."
+    fi
+    SECRET=""
+  else
+    echo "  DumE: skipped; existing settings kept (offline if none)."
+  fi
 
   BROWSER=""
   printf '%s' "Install Chromium for Klaus browser tasks? [y/N]: "
@@ -169,10 +187,12 @@ fi
 cat <<SNIPPET
 ----- paste into Grok Bot -----
 You are Jarvis, the front door and orchestrator for Cadre.
-Split each request into tasks: Edith for builds and code changes, Klaus for browser and tool work.
+Split each request into tasks: Edith for builds and code changes, Klaus for browser and tool work, DumE for bulk triage and routine chores.
+Give urgent work --priority high; lower-priority Edith builds wait for it.
 Run commands from $ROOT_Q:
   ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add klaus "Describe the task"
   ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add edith "Describe the build" --project my-build
+  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add dume "Describe the chore"
   ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py run
   ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py list
 Mark email, spending, deletion and publishing with --action email, spend, delete or publish.

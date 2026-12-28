@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV = ROOT / "klaus" / ".env"
+DUME_ENV = ROOT / "dume" / ".env"
 
 
 def fail(message: str):
@@ -183,6 +184,36 @@ def save(key: str):
     print(f"  saved    {key} to klaus/.env (private, mode 600)")
 
 
+def save_dume():
+    """Read base URL, model and key (one per line) from stdin into dume/.env."""
+    lines = (sys.stdin.read().split(chr(10)) + ["", "", ""])[:3]
+    values = [v.strip() for v in lines]
+    if not values[0]:
+        return
+    sys.path.insert(0, str(ROOT / "dume"))
+    import dume
+
+    if any(any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in v) for v in values):
+        fail("DumE settings cannot contain spaces or control characters; nothing was saved.")
+    for key, value in zip(dume.KEYS, values):
+        os.environ[key] = value
+    try:
+        dume.settings()
+    except ValueError as exc:
+        fail(f"{exc}; nothing was saved.")
+    private(DUME_ENV)
+    fd, name = tempfile.mkstemp(prefix=".env.", dir=DUME_ENV.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write("".join(f"{k}={v}" + chr(10) for k, v in zip(dume.KEYS, values) if v))
+        os.replace(name, DUME_ENV)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    print("  saved    DumE settings to dume/.env (private, mode 600)")
+
+
 def verify():
     def load(rel):
         try:
@@ -199,7 +230,7 @@ def verify():
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
             fail(f"config.json: {key} must be a positive number.")
     load(".claude/settings.json")
-    for rel in ("edith/pipeline.py", "karen/council.py", "jarvis/bus.py"):
+    for rel in ("edith/pipeline.py", "karen/council.py", "jarvis/bus.py", "dume/dume.py"):
         ast.parse((ROOT / rel).read_text(), filename=rel)
     for rel in ("CLAUDE.md", "HANDOFF.md", "GOALS.md", "edith/services.conf", "karen/RULES.md"):
         if not (ROOT / rel).is_file():
@@ -230,6 +261,16 @@ def verify():
     print("  PASS     Jarvis task bus and existing task data")
     print(f"  PASS     Edith supervisor: {config['project_budget_usd']:g} USD per project, {config['phase_budget_usd']:g} USD per phase")
     print("  PASS     Karen rules: risky and unknown actions are held")
+    if DUME_ENV.exists() and DUME_ENV.stat().st_mode & 0o077:
+        fail("dume/.env must be private (chmod 600 dume/.env).")
+    sys.path.insert(0, str(ROOT / "dume"))
+    import dume
+
+    try:
+        endpoint = dume.settings()
+    except ValueError as exc:
+        fail(f"DumE: {exc}")
+    print(f"  PASS     DumE: {endpoint['model'] if endpoint else 'offline (no endpoint configured)'}")
     print("  PASS     Private account settings")
 
 
@@ -239,6 +280,8 @@ if __name__ == "__main__":
         initialize()
     elif command == "save" and len(sys.argv) == 3:
         save(sys.argv[2])
+    elif command == "save-dume":
+        save_dume()
     elif command == "verify":
         verify()
     else:

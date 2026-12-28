@@ -12,7 +12,7 @@ Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.
 git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules. It asks for your optional OpenAI API key (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
+The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules. It asks for an optional free or cheap OpenAI-compatible endpoint for DumE, such as NVIDIA Nemotron or a local Ollama. It asks for your optional OpenAI API key (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
 
 For an unattended installation, run `./setup.sh --non-interactive`. To run only the offline demo, use `./quickstart.sh`.
 
@@ -26,6 +26,7 @@ flowchart LR
   jarvis["Jarvis<br/>Grok Bot · front door and orchestrator"]
   bus[("Task bus<br/>tasks.jsonl")]
   edith["Edith<br/>Claude Code · dollar-capped builds"]
+  dume["DumE<br/>Free or cheap model · triage and chores"]
   klaus["Klaus<br/>Playwright · tools and OpenTelemetry"]
   karen{"Karen<br/>default-deny rule gate"}
   approval["Your approval<br/>email, spend, delete, publish"]
@@ -35,6 +36,8 @@ flowchart LR
   jarvis -- "split into tasks" --> bus
   bus -- "builds" --> edith
   bus -- "browser and tools" --> klaus
+  bus -- "routine work" --> dume
+  dume -- "result" --> events
   edith -- "result" --> karen
   klaus -- "result" --> karen
   karen -- "risky action" --> approval
@@ -47,6 +50,8 @@ flowchart LR
 - **[Edith](edith/README.md), the engineer (Claude Code).** Runs local builds and code changes in supervised phases under hard dollar caps for each phase and for the whole project. A phase is done only when its check passes.
 - **[Klaus](klaus/README.md), the browser and tool engine (Playwright).** Turns a goal into typed tool calls, checks policy before each call, and retries transient failures. Adding retries raised live task success from 79.2% to 87.5% ([before](klaus/results/2026-12-13-all-openai-phase3-before.json), [after](klaus/results/2026-12-13-all-openai-phase3-retry.json)). Its 51-task mock-tool evaluation suite gates changes, none of 264 prompt-injection attempts got through in the [saved evaluation runs](klaus/results/injection-summary.json), and every run can be replayed from its OpenTelemetry trace.
 - **[Karen](karen/README.md), the default-deny gate.** A separate reviewer outside the workers. Its rule gate uses no AI: email, spending, deletion and publishing wait for your approval unless an explicit rule allows them, and an action with no rule is held. A separate review step checks drafts against your written rules.
+
+- **[DumE](dume/README.md), the utility worker.** Bulk triage, grading and routine chores on any OpenAI-compatible endpoint, free or cheap, so Claude Code budget is kept for Edith. It has no tools and only returns text. High-priority tasks run first, and lower-priority Edith builds wait while one is waiting.
 
 Jarvis runs on Grok and Edith runs on Claude Code. This repository contains the rules, supervision, bridges and safety checks around those tools.
 
@@ -65,13 +70,14 @@ Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. 
 
 ## Connect the full setup
 
-`./setup.sh` prepares all four components. To connect or change an individual component later:
+`./setup.sh` prepares all five components. To connect or change an individual component later:
 
 | Component | Setup |
 |---|---|
 | Jarvis | Create a Grok Bot routine that writes to the [task bus](jarvis/README.md). |
 | Edith | Install and sign in to Claude Code, then follow [Edith's setup](edith/README.md). |
 | Klaus browser | Setup installs the Python dependencies; then run `klaus/.venv/bin/python -m playwright install chromium`. |
+| DumE | Enter an endpoint in the setup wizard, or set the variables in [DumE's guide](dume/README.md). Without one it runs offline. |
 | Karen | Copy the example rules as described in [Karen's setup](karen/README.md). Phone approvals through ntfy are optional. |
 
 ```bash
@@ -163,7 +169,7 @@ Details, with file and line references: [klaus/ARCHITECTURE.md](klaus/ARCHITECTU
 
 ```bash
 cd klaus && make check                 # Klaus: lint, tests, evals and console
-cd .. && python3 -m pytest karen edith # Karen and Edith (requires pytest)
+cd .. && python3 -m pytest jarvis karen edith dume # the other agents (requires pytest)
 ```
 
 These tests call no paid model. In Klaus, some tests are skipped on a machine without Redis and Docker; CI has both.

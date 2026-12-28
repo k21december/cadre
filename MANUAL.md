@@ -2,11 +2,12 @@
 
 This guide shows how to try Cadre and then use it for real work. You only need a terminal (the app where you type commands).
 
-Cadre has four helpers:
+Cadre has five helpers:
 
 - **Jarvis** is the front door. It splits your request into tasks and puts them in a to-do list.
 - **Klaus** uses tools and a web browser to answer questions and do tasks.
 - **Edith** uses Claude Code to build software, with a spending limit.
+- **DumE** does bulk sorting and routine chores on a free or cheap model, so Claude Code is saved for real builds.
 - **Karen** is a separate safety checker. She follows fixed rules and holds risky actions for you.
 
 ## 1. What you need
@@ -27,6 +28,7 @@ python3 --version
 
 Optional, only for real use:
 
+- **A free or cheap OpenAI-compatible endpoint** for DumE, such as NVIDIA Nemotron (needs a key) or Ollama on your own computer (no key).
 - **An OpenAI API key**, so Klaus can handle open-ended questions and browser tasks. OpenAI charges for this usage.
 - **Claude Code**, installed and signed in, so Edith can build software and Karen can review drafts. Edith is designed for Linux with `cron` and `tmux`.
 - **Grok Bot**, if you want to talk to Jarvis in chat instead of typing commands.
@@ -37,13 +39,14 @@ Optional, only for real use:
 git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-The first run downloads what Cadre needs into its own private Python setup (`klaus/.venv`). It can take a few minutes. Later runs are faster. The wizard sets up all four helpers and checks that they work together. You can press **Enter** to skip any question and connect accounts later.
+The first run downloads what Cadre needs into its own private Python setup (`klaus/.venv`). It can take a few minutes. Later runs are faster. The wizard sets up all five helpers and checks that they work together. You can press **Enter** to skip any question and connect accounts later.
 
 The wizard asks for:
 
 1. **An OpenAI API key** (optional). The key is hidden while you type and saved in `klaus/.env`, a private file that Git ignores.
-2. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
-3. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
+2. **A DumE endpoint** (optional): the URL, model name and key. They are saved in `dume/.env`, a private file that Git ignores. Without them, DumE runs offline.
+3. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
+4. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
 
 It then shows the instructions to paste into Grok Bot if you want to use Jarvis from chat.
 
@@ -73,6 +76,7 @@ Setup creates these files if they don't exist:
 | `.cadre/tasks.jsonl`, `.cadre/events.jsonl` | Jarvis's task list and event log |
 | `CLAUDE.md`, `HANDOFF.md`, `GOALS.md`, `.claude/settings.json`, `edith/services.conf` | Edith's instructions and supervisor settings |
 | `klaus/.env` | Your private API key |
+| `dume/.env` | DumE's endpoint, model and key, if you entered them |
 
 Open `config.json` in a text editor. The main settings are:
 
@@ -121,6 +125,19 @@ klaus/.venv/bin/klaus run --owner --planner openai "Open https://example.com and
 
 Klaus still checks each tool before using it.
 
+### Give DumE the routine work
+
+```bash
+klaus/.venv/bin/python jarvis/bus.py add dume "Label this urgent, routine or ignore: the nightly build failed"
+klaus/.venv/bin/python jarvis/bus.py run
+```
+
+With no endpoint configured, the task shows `offline` and only gets a keyword label. A hosted endpoint receives the text of your task, so keep private data out unless you accept its terms. See [DumE's guide](dume/README.md).
+
+### Priorities
+
+Add `--priority high`, `normal` (default) or `low` to any task. Higher priorities run first. While a high-priority task is waiting, lower-priority Edith builds are not started.
+
 ### Run an Edith build with a spending limit
 
 Install Claude Code and sign in by running `claude` once. Then check the budget in `config.json`. For example, to limit new projects to $3 and each stage to $1:
@@ -164,7 +181,7 @@ These list projects, show details, stop a build, and resume it. If a build reach
 
 Give your Grok Bot access to the computer running Cadre, then paste these instructions into it, replacing `/path/to/cadre` with the full path shown by running `pwd` in the `cadre` folder:
 
-> You are Jarvis, the front door to Cadre. Work in `/path/to/cadre`. Split each request into tasks. Add browser or tool tasks with `klaus/.venv/bin/python jarvis/bus.py add klaus "..."` and software builds with `klaus/.venv/bin/python jarvis/bus.py add edith "..." --project name`. Mark requests to send email, spend money, delete or publish with `--action email`, `--action spend`, `--action delete` or `--action publish`. Run `klaus/.venv/bin/python jarvis/bus.py run`, adding `--planner openai` for live tasks, and report the results from `klaus/.venv/bin/python jarvis/bus.py list`. Start paid builds with `--start-builds` only when I ask. Never approve risky actions yourself.
+> You are Jarvis, the front door to Cadre. Work in `/path/to/cadre`. Split each request into tasks. Add browser or tool tasks with `klaus/.venv/bin/python jarvis/bus.py add klaus "..."` and software builds with `klaus/.venv/bin/python jarvis/bus.py add edith "..." --project name`, and bulk sorting or routine chores with `klaus/.venv/bin/python jarvis/bus.py add dume "..."`. Add `--priority high` for urgent work. Mark requests to send email, spend money, delete or publish with `--action email`, `--action spend`, `--action delete` or `--action publish`. Run `klaus/.venv/bin/python jarvis/bus.py run`, adding `--planner openai` for live tasks, and report the results from `klaus/.venv/bin/python jarvis/bus.py list`. Start paid builds with `--start-builds` only when I ask. Never approve risky actions yourself.
 
 For browser tasks, ask Grok Bot to use the direct Klaus command above. More details and an optional webhook connection are in [Jarvis's guide](jarvis/README.md).
 

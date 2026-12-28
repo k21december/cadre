@@ -50,6 +50,7 @@ that runs and is tested. For EVERY phase, choose the engine with this rubric, sc
 engine 1-5 on: (a) capability fit for that phase, (b) cost to the owner, (c) can run unattended on
 this Linux machine, (d) output can be tested here. Total = 2a + b + c + d. Pick the highest total;
 break ties by lower cost. Be neutral: you are one of the candidates and get no preference.
+One rule overrides the score: routine coding (well-specified, single-component) goes to "free" when it is available.
 
 Available engines and facts (use only these):
 {engines}

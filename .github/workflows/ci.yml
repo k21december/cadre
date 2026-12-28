@@ -31,7 +31,7 @@ jobs:
       - name: make check
         run: make check
 
-  # Jarvis, Karen and Edith: fake engines and webhooks, no keys.
+  # Jarvis, Karen, Edith and DumE: fake engines and webhooks, no keys.
   agents:
     runs-on: ubuntu-24.04
     steps:
@@ -41,8 +41,8 @@ jobs:
           python-version: "3.12"
       - name: install
         run: python -m venv .venv && .venv/bin/pip install -q pytest==8.3.4
-      - name: jarvis, karen and edith
-        run: .venv/bin/python -m pytest -q jarvis karen edith
+      - name: jarvis, karen, edith and dume
+        run: .venv/bin/python -m pytest -q jarvis karen edith dume
       - name: check shell scripts
         run: bash -n setup.sh quickstart.sh edith/*.sh edith/hooks/*.sh
 
@@ -73,6 +73,7 @@ jobs:
           test -f .cadre/events.jsonl
           test -f .claude/settings.json
           test "$(stat -c %a klaus/.env)" = 600
+          git check-ignore -q dume/.env
           git check-ignore -q klaus/.env
           git check-ignore -q config.json
           klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"

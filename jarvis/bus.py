@@ -4,12 +4,13 @@
 STATUS: functional
 
 Jarvis (or any orchestrator) appends tasks to tasks.jsonl. Running the bus sends
-each task to Klaus or Edith and records the outcome in events.jsonl. Email,
+each task to Klaus, Edith or DumE and records the outcome in events.jsonl. Email,
 spending, deletion, publishing and unknown actions are held for the owner and
 are never executed by this bus.
 
     python3 jarvis/bus.py add klaus "What is 17 * 23?"
     python3 jarvis/bus.py add edith "Build a unit converter CLI with tests" --project unit-converter
+    python3 jarvis/bus.py add dume "Label this: the nightly build failed"
     python3 jarvis/bus.py run
     python3 jarvis/bus.py list
 
@@ -31,7 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WORKERS = ("edith", "klaus")
+WORKERS = ("edith", "klaus", "dume")
+PRIORITIES = ("high", "normal", "low")
 HELD_ACTIONS = ("email", "spend", "delete", "publish")
 
 
@@ -95,13 +97,16 @@ class Bus:
             with open(path, "a") as f:
                 f.write(json.dumps(row) + "\n")
 
-    def add(self, worker: str, goal: str, action: str = "work", project: str | None = None) -> dict:
+    def add(self, worker: str, goal: str, action: str = "work", project: str | None = None,
+            priority: str = "normal") -> dict:
         if worker not in WORKERS:
             raise ValueError(f"unknown worker: {worker}")
         if not goal.strip():
             raise ValueError("goal is empty")
+        if priority not in PRIORITIES:
+            raise ValueError(f"unknown priority: {priority}")
         task = {"id": uuid.uuid4().hex[:8], "from": "jarvis", "worker": worker,
-                "goal": goal, "action": action}
+                "goal": goal, "action": action, "priority": priority}
         if project:
             task["project"] = project
         self._append(self.tasks, task)
@@ -123,11 +128,16 @@ class Bus:
                         "result": e.get("result", e.get("why", ""))})
         return out
 
+    def high_waiting(self) -> bool:
+        """Is a high-priority task still queued? Read fresh: tasks can arrive during a run."""
+        return any(t["status"] == "queued" and t.get("priority") == "high" for t in self.state())
+
     def run(self, planner: str = "demo", start_builds: bool = False, example_rules: bool = False) -> list[dict]:
         with self.lock("run.lock"):
             results = []
             seen = set()
-            for task in self.state():
+            rank = {p: n for n, p in enumerate(PRIORITIES)}
+            for task in sorted(self.state(), key=lambda t: rank.get(str(t.get("priority", "normal")), 1)):
                 tid = task.get("id")
                 if not isinstance(tid, str) or tid in seen:
                     raise ValueError(f"missing or duplicate task id: {tid!r}")
@@ -151,7 +161,14 @@ class Bus:
                     print(f"  {tid} -> edith: queued; rerun with --start-builds to start this paid build")
                     continue
 
-                if worker == "klaus":
+                if worker == "edith" and task.get("priority", "normal") != "high" and self.high_waiting():
+                    print(f"  {tid} -> edith: queued; paid builds wait while high-priority work is waiting")
+                    continue
+
+                if worker == "dume":
+                    cmd = [sys.executable, str(ROOT / "dume" / "dume.py"), "--", goal]
+                    cwd = ROOT
+                elif worker == "klaus":
                     cmd = [sys.executable, "-m", "klaus.cli", "run", "--planner", planner, "--", goal]
                     cwd = ROOT / "klaus"
                 else:
@@ -170,6 +187,8 @@ class Bus:
                     results.append(self.event(task, "failed", why=why))
                 elif worker == "edith":
                     results.append(self.event(task, "started", result=output))
+                elif worker == "dume" and output.startswith("OFFLINE:"):
+                    results.append(self.event(task, "offline", result=output))
                 else:
                     results.append(self.event(task, "done", result=output,
                                               check="worker exited successfully and returned output"))
@@ -184,6 +203,7 @@ def main() -> int:
     add.add_argument("goal")
     add.add_argument("--action", default="work", choices=("work", *HELD_ACTIONS))
     add.add_argument("--project", help="Project name for an Edith build.")
+    add.add_argument("--priority", default="normal", choices=PRIORITIES)
     run = sub.add_parser("run", help="Run queued tasks.")
     run.add_argument("--planner", choices=("demo", "openai"), default="demo")
     run.add_argument("--start-builds", action="store_true",
@@ -193,7 +213,7 @@ def main() -> int:
 
     bus = Bus()
     if args.command == "add":
-        print(json.dumps(bus.add(args.worker, args.goal, args.action, args.project)))
+        print(json.dumps(bus.add(args.worker, args.goal, args.action, args.project, args.priority)))
     elif args.command == "run":
         results = bus.run(planner=args.planner, start_builds=args.start_builds)
         for r in results:

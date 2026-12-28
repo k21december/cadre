@@ -1,6 +1,6 @@
 # Jarvis: front door and orchestrator
 
-Jarvis runs on Grok Bot and is the front door to Cadre. It receives every request, splits the work into tasks, and writes each task to the [task bus](bus.py): [Edith](../edith/README.md) for builds and code changes, [Klaus](../klaus/README.md) for browser and tool work. It reads the event log and reports the result. Jarvis cannot approve risky actions; those wait for you through [Karen](../karen/README.md).
+Jarvis runs on Grok Bot and is the front door to Cadre. It receives every request, splits the work into tasks, and writes each task to the [task bus](bus.py): [Edith](../edith/README.md) for builds and code changes, [Klaus](../klaus/README.md) for browser and tool work, [DumE](../dume/README.md) for bulk triage and chores. It reads the event log and reports the result. Jarvis cannot approve risky actions; those wait for you through [Karen](../karen/README.md).
 
 This folder contains my code and instructions around Grok Bot. It has no Grok code, no keys and no real webhook address.
 
@@ -23,6 +23,7 @@ Each line appended to `.cadre/tasks.jsonl` is one task:
 
 `.cadre/events.jsonl` records queued, running, done, failed, blocked and waiting-approval events. Set `CADRE_BUS_DIR` to store both files elsewhere.
 
+- DumE uses your free or cheap endpoint, or runs offline. `--priority high|normal|low` sets the order; lower-priority Edith builds wait while a high-priority task is queued.
 - Klaus runs with the offline demo planner by default. Use `run --planner openai` with `OPENAI_API_KEY` for a live model.
 - Edith builds stay queued until you run `run --start-builds`, because they call Claude Code and cost money. Edith enforces its project and phase dollar caps.
 - Tasks marked `--action email`, `spend`, `delete` or `publish`, and tasks with an unknown action, are held before any worker runs. The bus never executes those held actions; handle them yourself after reviewing them.
@@ -34,7 +35,7 @@ Give your Grok Bot access to the machine running Cadre and tell it to act as the
 
 | File | What it does |
 |---|---|
-| `bus.py` | The file-backed task bus: dispatch to Edith and Klaus, hold risky actions, record events |
+| `bus.py` | The file-backed task bus: dispatch to Edith, Klaus and DumE, hold risky actions, record events |
 | `grok.py` | Posts the owner's exact words to your Grok routine's webhook, retries once on a server error, and never logs the token |
 | `routines/` | Example instructions for the bot: [builds](routines/builds.md), the [main prompt](routines/jarvis.md) and the [keep-awake routine](routines/keep-awake.md) |
 
