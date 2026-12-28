@@ -111,3 +111,39 @@ def test_inspect_diff_and_otlp(tmp_path, capsys):
     for argv in (["trace", "list"], ["trace", "show"], ["trace", "export"], []):
         assert cli_main(["--trace-file", tfile, *argv] if not argv else [*argv, "--file", tfile]) == 0
     assert "./cadre workflows run applications" in capsys.readouterr().out
+
+
+def test_dume_tokens_land_on_the_bus_task_trace(tmp_path, monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Fake(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.dumps({"choices": [{"message": {"content": "urgent"}}],
+                               "usage": {"prompt_tokens": 31, "completion_tokens": 2}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("DUME_BASE_URL", f"http://127.0.0.1:{server.server_port}/v1")
+        monkeypatch.setenv("DUME_MODEL", "fake-model")
+        monkeypatch.setenv("DUME_API_KEY", "")
+        monkeypatch.setenv("no_proxy", "127.0.0.1")
+        bus = Bus(tmp_path)
+        task = bus.add("dume", "Label this")
+        assert bus.run()[0]["status"] == "done"
+    finally:
+        server.shutdown()
+        server.server_close()
+    spans = load_spans(tmp_path / "traces.jsonl", trace_id=task["trace_id"])
+    call = next(s for s in spans if s["name"] == "llm.call")
+    assert call["attributes"]["llm.prompt_tokens"] == 31
+    assert call["parent_span_id"] == next(s for s in spans if s["name"] == "bus.task")["span_id"]
