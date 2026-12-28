@@ -132,6 +132,10 @@ klaus/.venv/bin/python jarvis/bus.py add dume "Label this urgent, routine or ign
 klaus/.venv/bin/python jarvis/bus.py run
 ```
 
+DumE is useful for sorting messages, summarizing text or doing a first pass of grading. Include the text in the task itself, because DumE has no tools and only returns text.
+
+To connect a model, run `./setup.sh` again. At **DumE endpoint URL**, enter `https://integrate.api.nvidia.com/v1` for NVIDIA, press Enter to use the default Nemotron model, and enter your NVIDIA key. For a local Ollama server, enter `http://localhost:11434/v1`, then the name of a model you have downloaded, and press Enter when asked for a key. Karen checks DumE tasks before they run, just like tasks for the other workers.
+
 With no endpoint configured, the task shows `offline` and only gets a keyword label. A hosted endpoint receives the text of your task, so keep private data out unless you accept its terms. See [DumE's guide](dume/README.md).
 
 ### Priorities
@@ -243,7 +247,9 @@ Phone approvals are optional. To enable them, set your own private `ntfy_topic` 
 | Klaus gives a limited answer | The offline demo only handles simple tasks. Set your OpenAI key and use `--planner openai`. |
 | "owner-only tool" | Browser and web tools need a direct Klaus run with `--owner`, as shown above. |
 | Browser won't start | Run `klaus/.venv/bin/python -m playwright install chromium`. On Linux, if system libraries are missing, use `klaus/.venv/bin/python -m playwright install --with-deps chromium`. |
-| Edith task stays `queued` | Run with `--start-builds`. |
+| Edith task stays `queued` | Run with `--start-builds`. If a high-priority task is waiting, let that finish first. |
+| DumE task shows `offline` | Run `./setup.sh` and enter a DumE endpoint, or see [DumE's guide](dume/README.md). |
+| DumE task failed with an endpoint error | Check the endpoint, model name and key. If the model is unavailable to your account, choose another model. DumE does not fall back to a paid model. |
 | `invalid JSON` | A line in `.cadre/tasks.jsonl` or `.cadre/events.jsonl` is damaged. The error names the file and line. Fix that line so each task is one complete JSON object. |
 | A task failed | Run `klaus/.venv/bin/python jarvis/bus.py list` to see why. Fix the cause and add the task again. |
 

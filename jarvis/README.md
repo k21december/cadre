@@ -11,6 +11,7 @@ Run `./setup.sh` from the repository root first. Then, from the same directory:
 ```bash
 klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
 klaus/.venv/bin/python jarvis/bus.py add edith "Build a unit converter CLI with tests" --project unit-converter
+klaus/.venv/bin/python jarvis/bus.py add dume "Label this: the nightly build failed"
 klaus/.venv/bin/python jarvis/bus.py run
 klaus/.venv/bin/python jarvis/bus.py list
 ```
@@ -21,7 +22,7 @@ Each line appended to `.cadre/tasks.jsonl` is one task:
 {"id": "a1b2c3d4", "from": "jarvis", "worker": "klaus", "goal": "What is 17 * 23?", "action": "work"}
 ```
 
-`.cadre/events.jsonl` records queued, running, done, failed, blocked and waiting-approval events. Set `CADRE_BUS_DIR` to store both files elsewhere.
+`.cadre/events.jsonl` records queued, running, done, failed, blocked, waiting-approval and offline events. Set `CADRE_BUS_DIR` to store both files elsewhere.
 
 - DumE uses your free or cheap endpoint, or runs offline. `--priority high|normal|low` sets the order; lower-priority Edith builds wait while a high-priority task is queued.
 - Klaus runs with the offline demo planner by default. Use `run --planner openai` with `OPENAI_API_KEY` for a live model.

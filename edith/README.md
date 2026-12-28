@@ -12,6 +12,8 @@ Edith is Claude Code running on an always-on Linux box. Claude Code does the eng
 | `box-alive.sh`, `box-busy.sh` | Detect when the host paused the box, and keep it active while a job runs |
 | `hooks/`, `settings.example.json` | Block a git push that contains a key, protect test files from edits, and record her current step in Karen's status file |
 
+Send bulk triage, summaries and other routine text work to [DumE](../dume/README.md), which uses a free or cheap model and keeps your Claude Code budget for Edith. While a high-priority task is waiting on the task bus, lower-priority Edith builds do not start.
+
 ## The build supervisor
 
 ```

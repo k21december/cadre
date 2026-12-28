@@ -9,6 +9,8 @@ She has two halves:
 
 She can't send, publish or buy anything. An approved item waits in `data/approved/` for whatever sends it.
 
+The [task bus](../jarvis/README.md) checks every task for Edith, Klaus and [DumE](../dume/README.md) against Karen's gate before running it. DumE has no tools and returns only text.
+
 ## How work moves
 
 1. Any agent submits a draft: `python3 council.py submit <id> <kind> "<label>" <file>`.

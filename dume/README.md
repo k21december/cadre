@@ -11,7 +11,7 @@ It talks to any OpenAI-compatible chat endpoint. It has no tools and only return
 | Setting | Example |
 |---|---|
 | `DUME_BASE_URL` | `https://integrate.api.nvidia.com/v1`, or `http://localhost:11434/v1` for a local Ollama |
-| `DUME_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b`, or the name of a model you pulled into Ollama |
+| `DUME_MODEL` | `nvidia/nemotron-3.5-super-vl-120b-a12b`, or the name of a model you pulled into Ollama |
 | `DUME_API_KEY` | your key; leave empty for Ollama |
 
 Environment variables win over `dume/.env`. If only `NVIDIA_API_KEY` is set, DumE uses NVIDIA's hosted Nemotron. A hosted endpoint receives the text of your tasks, so check its terms before sending anything private. Free tiers have rate limits.

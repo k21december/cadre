@@ -1,6 +1,6 @@
 # Cadre: Local Harness for Grok Bot & Claude Code
 
-**Hand off builds and browser work to AI agents, and approve what matters.** Cadre is an open-source local harness: a thin orchestrator splits your request into tasks, local workers do the work, and a separate gate holds risky actions until you approve them.
+**Hand off builds, browser work and routine chores to AI agents, and approve what matters.** Cadre is an open-source local harness with five agents: Jarvis, Edith, Klaus, Karen and DumE. Jarvis splits your request into tasks, Edith, Klaus and DumE do the work, and Karen holds risky actions until you approve them.
 
 **New to Cadre?** Follow the [step-by-step manual](MANUAL.md).
 
@@ -12,7 +12,7 @@ Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.
 git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ```
 
-The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules. It asks for an optional free or cheap OpenAI-compatible endpoint for DumE, such as NVIDIA Nemotron or a local Ollama. It asks for your optional OpenAI API key (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
+The setup wizard installs Klaus, creates the Jarvis task bus, configures Edith's spending limits and Karen's safety rules, and sets up DumE. For DumE, it asks for an optional free or cheap OpenAI-compatible endpoint, such as NVIDIA Nemotron or a local Ollama, followed by the model name and a hidden API key. Press Enter at the endpoint prompt to skip it; DumE then runs offline with simple keyword labels. It asks for your optional OpenAI API key (hidden while you type), offers to install the browser, and shows how to connect Claude Code and Grok Bot. Press Enter to skip any optional step. It finishes with an offline end-to-end check. Run it again anytime; existing settings and tasks are kept.
 
 For an unattended installation, run `./setup.sh --non-interactive`. To run only the offline demo, use `./quickstart.sh`.
 
@@ -38,6 +38,7 @@ flowchart LR
   bus -- "browser and tools" --> klaus
   bus -- "routine work" --> dume
   dume -- "result" --> events
+  bus -. "checks every task before it runs" .-> karen
   edith -- "result" --> karen
   klaus -- "result" --> karen
   karen -- "risky action" --> approval
@@ -51,7 +52,7 @@ flowchart LR
 - **[Klaus](klaus/README.md), the browser and tool engine (Playwright).** Turns a goal into typed tool calls, checks policy before each call, and retries transient failures. Adding retries raised live task success from 79.2% to 87.5% ([before](klaus/results/2026-12-13-all-openai-phase3-before.json), [after](klaus/results/2026-12-13-all-openai-phase3-retry.json)). Its 51-task mock-tool evaluation suite gates changes, none of 264 prompt-injection attempts got through in the [saved evaluation runs](klaus/results/injection-summary.json), and every run can be replayed from its OpenTelemetry trace.
 - **[Karen](karen/README.md), the default-deny gate.** A separate reviewer outside the workers. Its rule gate uses no AI: email, spending, deletion and publishing wait for your approval unless an explicit rule allows them, and an action with no rule is held. A separate review step checks drafts against your written rules.
 
-- **[DumE](dume/README.md), the utility worker.** Bulk triage, grading and routine chores on any OpenAI-compatible endpoint, free or cheap, so Claude Code budget is kept for Edith. It has no tools and only returns text. High-priority tasks run first, and lower-priority Edith builds wait while one is waiting.
+- **[DumE](dume/README.md), the utility worker.** Bulk triage, grading and routine chores on any OpenAI-compatible endpoint, free or cheap, so Claude Code budget is kept for Edith. It has no tools and only returns text. Karen checks DumE tasks before they run, as she does for Edith and Klaus. High-priority tasks run first, and lower-priority Edith builds wait while one is waiting.
 
 Jarvis runs on Grok and Edith runs on Claude Code. This repository contains the rules, supervision, bridges and safety checks around those tools.
 
@@ -62,6 +63,7 @@ After setup, dispatch tasks yourself from the repository root:
 ```bash
 klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
 klaus/.venv/bin/python jarvis/bus.py add klaus "Send the weekly report" --action email
+klaus/.venv/bin/python jarvis/bus.py add dume "Label this urgent, routine or ignore: the nightly build failed"
 klaus/.venv/bin/python jarvis/bus.py run
 klaus/.venv/bin/python jarvis/bus.py list
 ```

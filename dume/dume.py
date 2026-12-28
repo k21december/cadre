@@ -27,7 +27,7 @@ from pathlib import Path
 ENV = Path(__file__).resolve().parent / ".env"
 KEYS = ("DUME_BASE_URL", "DUME_MODEL", "DUME_API_KEY")
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
-NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 LOCAL = ("localhost", "127.0.0.1", "::1")
 OFFLINE = "OFFLINE"
 SYSTEM = ("You are DumE, a utility worker. Do the small task asked, briefly and plainly. "

@@ -211,6 +211,7 @@ echo
 echo "Cadre setup is complete. Start using it from this folder:"
 cat <<'NEXT'
   klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
+  klaus/.venv/bin/python jarvis/bus.py add dume "Label this: the nightly build failed"
   klaus/.venv/bin/python jarvis/bus.py run
   klaus/.venv/bin/python jarvis/bus.py list
 NEXT
