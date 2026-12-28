@@ -2,6 +2,8 @@
 
 **Hand off builds and browser work to AI agents, and approve what matters.** Cadre is an open-source local harness: a thin orchestrator splits your request into tasks, local workers do the work, and a separate gate holds risky actions until you approve them.
 
+**New to Cadre?** Follow the [step-by-step manual](MANUAL.md).
+
 ## Quickstart
 
 Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.
