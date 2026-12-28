@@ -118,10 +118,17 @@ jobs:
       - name: Klaus tests
         working-directory: klaus
         run: .venv/bin/python -m pytest -q
-      - name: Jarvis, Karen, Edith and DumE tests
-        run: klaus/.venv/bin/python -m pytest -q jarvis karen edith dume
+      - name: Jarvis, Karen, Edith, DumE and Cadre runtime tests
+        run: klaus/.venv/bin/python -m pytest -q jarvis karen edith dume tests
       - name: full setup and quickstart
         run: |
           bash -n setup.sh quickstart.sh
           ./setup.sh --non-interactive < /dev/null
           ./quickstart.sh
+          ./cadre --help
+          ./cadre route "What is 17 * 23?"
+          ./cadre run "What is 17 * 23?"
+          ./cadre plugins list
+          ./cadre trace stats
+          ./cadre trace replay
+          ./cadre sandbox check

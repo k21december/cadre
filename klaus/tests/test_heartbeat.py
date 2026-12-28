@@ -7,9 +7,9 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from klaus.core.registry import WorkerRegistry
 from klaus.web.app import create_app
 from klaus.web.auth import reset_limits
-from klaus.workers.remote import RemoteWorker, _handler
+from klaus.workers.remote import RemoteWorker, WorkerHTTPServer, _handler
 from klaus.workers.utility import UtilityWorker
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -120,7 +120,7 @@ def test_heartbeat_endpoints_and_discovery(client, monkeypatch) -> None:
 
 
 def test_heartbeat_remote_worker_runs_over_http() -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _handler(UtilityWorker(), TOKEN))
+    server = WorkerHTTPServer(("127.0.0.1", 0), _handler(UtilityWorker(), TOKEN))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
@@ -145,13 +145,18 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _wait(predicate, timeout: float, step: float = 0.1) -> float:
+def _wait(predicate, timeout: float, step: float = 0.1, description: str = "condition",
+          processes=()) -> float:
     """Poll until predicate() is true; return seconds waited, or fail."""
     start = time.monotonic()
     while not predicate():
-        if time.monotonic() - start > timeout:
-            raise AssertionError(f"condition not met within {timeout}s")
-        time.sleep(step)
+        for proc in processes:
+            if proc.poll() is not None:
+                raise AssertionError(f"{description}: process exited with code {proc.returncode}")
+        remaining = timeout - (time.monotonic() - start)
+        if remaining <= 0:
+            raise AssertionError(f"{description} not met within {timeout:g}s")
+        time.sleep(min(step, remaining))
     return time.monotonic() - start
 
 
@@ -167,30 +172,44 @@ def test_heartbeat_sigkilled_worker_is_dropped_within_the_window(tmp_path: Path)
         "KLAUS_OWNER_PASSWORD": OWNER["password"], "PUBLIC_SIGNUPS": "false",
         "KLAUS_WORKER_TOKEN": TOKEN, "KLAUS_HEARTBEAT_TIMEOUT": str(timeout),
     })
+    app_log = tempfile.TemporaryFile(mode="w+t")
+    worker_log = tempfile.TemporaryFile(mode="w+t")
     app = subprocess.Popen([sys.executable, "-m", "klaus.web"], cwd=tmp_path, env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdout=app_log, stderr=subprocess.STDOUT)
     worker = None
+    http = httpx.Client(base_url=base, timeout=5, trust_env=False)
     try:
-        http = httpx.Client(base_url=base, timeout=5)
-
         def healthy() -> bool:
             try:
                 return http.get("/api/health").status_code == 200
             except httpx.HTTPError:
                 return False
 
-        _wait(healthy, 30)
+        # Process startup can be slow on shared CI runners. Polling returns as
+        # soon as the process is ready, so fast machines do not pay this wait.
+        startup_timeout = 90.0
+        _wait(healthy, startup_timeout, description="app startup", processes=(app,))
         assert http.post("/api/auth/login", json=OWNER).status_code == 200
 
         def names() -> dict[str, dict]:
-            return {r["name"]: r for r in http.get("/api/workers").json()["workers"]}
+            response = http.get("/api/workers")
+            response.raise_for_status()
+            return {r["name"]: r for r in response.json()["workers"]}
 
         worker = subprocess.Popen(
             [sys.executable, "-m", "klaus.cli", "worker", "--name", "utility",
              "--register-as", "rutility", "--url", base],
-            cwd=tmp_path, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=tmp_path, env=env, stdout=worker_log, stderr=subprocess.STDOUT,
         )
-        _wait(lambda: "rutility" in names(), 20)
+
+        def registered() -> bool:
+            try:
+                return "rutility" in names()
+            except httpx.TransportError:
+                return False
+
+        _wait(registered, startup_timeout, description="worker registration",
+              processes=(app, worker))
         row = names()["rutility"]
         assert row["kind"] == "remote" and row["status"] == "ok"
         assert "calculate" in row["actions"]
@@ -202,10 +221,26 @@ def test_heartbeat_sigkilled_worker_is_dropped_within_the_window(tmp_path: Path)
         worker.send_signal(signal.SIGKILL)  # no chance to deregister
         worker.wait(5)
         killed_at = time.monotonic()
-        _wait(lambda: "rutility" not in names(), timeout + 1.0, step=0.05)
+
+        def dropped() -> bool:
+            try:
+                return "rutility" not in names()
+            except httpx.TransportError:
+                return False
+
+        _wait(dropped, timeout + 1.0, step=0.05, description="expired worker removal")
         assert time.monotonic() - killed_at <= timeout + 1.0
+        assert "rutility" not in names()
+    except BaseException:
+        for label, log in (("app", app_log), ("worker", worker_log)):
+            log.seek(0)
+            print(f"--- {label} output ---\n{log.read()[-8000:]}")
+        raise
     finally:
+        http.close()
         for proc in (worker, app):
             if proc is not None and proc.poll() is None:
                 proc.kill()
                 proc.wait(5)
+        app_log.close()
+        worker_log.close()

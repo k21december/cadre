@@ -20,6 +20,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -174,6 +175,15 @@ def _handler(worker: Worker, token: str) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class WorkerHTTPServer(ThreadingHTTPServer):
+    """HTTP server that avoids a reverse DNS lookup when binding."""
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = str(self.server_address[0])
+        self.server_port = int(self.server_address[1])
+
+
 def serve(
     worker: Worker,
     *,
@@ -194,7 +204,7 @@ def serve(
         raise RuntimeError("Set KLAUS_WORKER_TOKEN (the same value as on the Klaus app).")
     stop = stop or threading.Event()
     name = name or worker.name
-    server = ThreadingHTTPServer((host, port), _handler(worker, token))
+    server = WorkerHTTPServer((host, port), _handler(worker, token))
     url = advertise or f"http://{host}:{server.server_address[1]}"
     threading.Thread(target=server.serve_forever, name="worker-http", daemon=True).start()
     app_url = app_url.rstrip("/")

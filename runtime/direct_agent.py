@@ -101,8 +101,22 @@ def default_tools(workspace: Path | str | None = None) -> ToolRegistry:
             raise ValueError("path escapes workspace root")
         return target
 
+    def _private(p: Path) -> bool:
+        rel = p.relative_to(root)
+        for part in rel.parts:
+            low = part.lower()
+            if low in {".git", ".cadre", ".venv", ".ssh", ".aws", "secrets.env"}:
+                return True
+            if low == ".env" or (low.startswith(".env.") and low != ".env.example"):
+                return True
+        if rel.as_posix() in {"config.json", "profile.json"}:
+            return True
+        return p.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}
+
     def _read_file(args: dict[str, Any]) -> str:
         p = _resolve_in_root(str(args.get("path", "")))
+        if _private(p):
+            return "error: access to private configuration or credentials is denied"
         if not p.is_file():
             return f"error: file not found: {args.get('path')}"
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -315,17 +329,24 @@ class DirectAgent:
                             name=plugin_tool.name,
                             description=plugin_tool.description,
                             parameters=plugin_tool.parameters,
-                            handler=lambda args, pt=plugin_tool: f"plugin:{pt.plugin_name}:{pt.name}({json.dumps(args)})",
+                            handler=lambda args, pt=plugin_tool: (
+                f"error: plugin '{pt.plugin_name}' only declares tool '{pt.name}'; "
+                "no executable integration is connected"
+            ),
                             action_kind=plugin_tool.action_kind,
                             side_effect=plugin_tool.side_effect,
                         )
 
                     action = {
+                        **tc.arguments,
                         "kind": tool.action_kind,
                         "side_effect": tool.side_effect,
                         "tool": tool.name,
-                        **tc.arguments,
                     }
+                    # Spending limits and scan results come from policy, not model arguments.
+                    action.pop("cap", None)
+                    action.pop("leaks", None)
+                    action.pop("origin", None)
                     decision, why = decide_v2(action, origin=origin, tracer=tracer)
                     if decision != "approve":
                         status = "blocked" if decision == "block" else "waiting-approval"

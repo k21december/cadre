@@ -1,7 +1,7 @@
 # Proposals
 
 Design changes that touch Klaus's core. Each one states the problem, the options and a
-recommendation. Krishaan decides; until then the code is built around the recommendation
+recommendation. The maintainers decide; until then the code is built around the recommendation
 without rewriting the existing pieces.
 
 ## Remote workers (phase 2)
@@ -82,7 +82,7 @@ Details of the build:
 - The app tells the worker its heartbeat interval (timeout / 3) in the register response,
   so one setting controls both sides and a worker can miss two beats before it is dropped.
 
-Open question for Krishaan: should a remote worker be allowed to reuse a *remote* name
+Open question for the maintainers: should a remote worker be allowed to reuse a *remote* name
 (re-registration after a restart)? The build says yes and replaces the old entry, because
 a restarted worker would otherwise wait out the timeout before it could come back.
 
@@ -137,7 +137,7 @@ B, built. The hooks are:
   too. `RemoteWorker` keeps raising plain `RuntimeError` for network failures on
   purpose: a remote call is not known to be idempotent.
 
-Open question for Krishaan: should `RemoteWorker` let the remote side mark an action
+Open question for the maintainers: should `RemoteWorker` let the remote side mark an action
 idempotent, so its network failures can be retried?
 
 ## A task queue between the agent and its workers (phase 4)
@@ -211,4 +211,4 @@ not yet, and that is written down as a limit, not hidden.
 2. Keep the `web` module (ubereats imports its context) and hide its general actions (`open`, `get_text`, `get_html`, `click`, `fill`) from the planner, so general browsing goes through `browser`.
 3. Delete `web` and move ubereats onto `browser`. It needs a login, which `browser` refuses on purpose, so this doesn't work without weakening the rules.
 
-**Recommendation.** Option 2. It is a small change to `WebWorker.describe()`, and nothing that imports `web` breaks. The tasks scripted against `web.*` (ad02, lc01, lc02, ms08, rc01, rc04, rt01, rt05, lv04, lv05) would have to move to `browser` fixtures. Until Krishaan decides, both stay in production, and only the web eval suite leaves `web` out (`evals/runner.py`), so that suite measures the browser worker alone.
+**Recommendation.** Option 2. It is a small change to `WebWorker.describe()`, and nothing that imports `web` breaks. The tasks scripted against `web.*` (ad02, lc01, lc02, ms08, rc01, rc04, rt01, rt05, lv04, lv05) would have to move to `browser` fixtures. Until The maintainers decide, both stay in production, and only the web eval suite leaves `web` out (`evals/runner.py`), so that suite measures the browser worker alone.

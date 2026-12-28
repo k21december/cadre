@@ -15,6 +15,9 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import urllib.parse
+import os
+import urllib.error
 import json
 import sys
 from pathlib import Path
@@ -27,10 +30,82 @@ from jarvis.bus import Bus
 from jarvis.router import TIER_0_DETERMINISTIC, execute_tier0, route
 from runtime.direct_agent import DirectAgent, default_tools
 from runtime.plugins import PluginRegistry, detect_local_mcp_configs, select_tools_for_task
-from runtime.providers import provider_from_env
+from runtime.providers import OpenAICompatibleProvider, provider_from_env
 from sandbox.runner import SandboxRunner
 from telemetry.otel import Tracer, analyze_traces, default_trace_path, load_spans
 from telemetry.replay import replay_trace
+
+
+def _read_saved(path: Path) -> dict[str, str]:
+    """Read settings saved by setup without executing the file."""
+    if not path.is_file() or path.is_symlink():
+        return {}
+    values: dict[str, str] = {}
+    slash = chr(92)
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[7:].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            inner = value[1:-1]
+            decoded = []
+            i = 0
+            while i < len(inner):
+                if inner[i] == slash and i + 1 < len(inner) and inner[i + 1] in (slash, value[0]):
+                    i += 1
+                decoded.append(inner[i])
+                i += 1
+            value = "".join(decoded)
+        values[key] = value
+    return values
+
+
+def _cli_provider(provider_name: str | None, model: str | None, tier: int):
+    """Prefer environment variables, then settings saved by the setup wizard."""
+    choice = (provider_name or os.environ.get("CADRE_PROVIDER") or "auto").lower()
+    if choice == "offline":
+        return provider_from_env(provider_name="offline", model=model, tier=tier)
+
+    configured = any(os.environ.get(k, "").strip() for k in (
+        "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "NVIDIA_API_KEY", "OPENROUTER_API_KEY",
+        "OLLAMA_API_BASE", "CADRE_API_BASE",
+    ))
+    use_saved = choice in ("auto", "openai") and (
+        not configured or (choice == "openai" and not os.environ.get("OPENAI_API_KEY", "").strip())
+    )
+    if use_saved:
+        saved_openai = _read_saved(ROOT / "klaus" / ".env").get("OPENAI_API_KEY", "").strip()
+        if saved_openai:
+            return OpenAICompatibleProvider(
+                base_url=os.environ.get("OPENAI_API_BASE", "https://api.openai.com/v1"),
+                model=model or os.environ.get("OPENAI_MODEL", "gpt-4o" if tier >= 2 else "gpt-4o-mini"),
+                api_key=saved_openai,
+                name="openai",
+            )
+        if choice == "auto":
+            saved = _read_saved(ROOT / "dume" / ".env")
+            base = saved.get("DUME_BASE_URL", "").strip()
+            saved_model = saved.get("DUME_MODEL", "").strip()
+            key = saved.get("DUME_API_KEY", "").strip()
+            if base:
+                parsed = urllib.parse.urlsplit(base)
+                if not (parsed.scheme == "https" or
+                        (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"))):
+                    raise ValueError("Saved model endpoint must use HTTPS (HTTP is allowed only for localhost).")
+                if parsed.hostname == "integrate.api.nvidia.com":
+                    saved_model = saved_model or "nvidia/nemotron-3.5-super-vl-120b-a12b"
+                if not saved_model:
+                    raise ValueError("Saved model endpoint has no model name. Run ./setup.sh again.")
+                return OpenAICompatibleProvider(
+                    base_url=base, model=model or saved_model, api_key=key,
+                    name="nvidia" if parsed.hostname == "integrate.api.nvidia.com" else "openai-compatible",
+                )
+    return provider_from_env(provider_name=provider_name, model=model, tier=tier)
 
 
 def _execute_goal(
@@ -60,7 +135,7 @@ def _execute_goal(
                 "trace_id": tracer.trace_id,
             }
 
-        provider = provider_from_env(provider_name=provider_name, model=model, tier=decision.tier)
+        provider = _cli_provider(provider_name, model, decision.tier)
         agent = DirectAgent(
             provider=provider,
             tools=default_tools(workspace or ROOT),
@@ -101,7 +176,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
             print(res["output"])
         return 0 if res["status"] == "done" else 1
 
-    print("Cadre v2 interactive CLI (type 'exit' or 'quit' to leave)")
+    print("Cadre conversation (type 'exit' or 'quit' to leave)")
     while True:
         try:
             line = input("cadre> ").strip()
@@ -292,69 +367,88 @@ def _cmd_sandbox(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="cadre", description="Cadre v2 direct-to-model agent runtime CLI")
+    parser = argparse.ArgumentParser(
+        prog="./cadre",
+        description="Run AI tasks on your computer with the model provider of your choice.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Examples:
+  ./cadre route "What is 17 * 23?"                 See how a task would be handled
+  ./cadre run "What is 17 * 23?"                   Run a task
+  ./cadre chat --provider offline "Triage: build failed"
+  ./cadre chat                                    Start an interactive conversation
+  ./cadre status                                  Show queued tasks and pending approvals
+  ./cadre --json trace stats                      Show usage as JSON
+
+Without an API key, Cadre runs offline: calculations and simple keyword-based
+demo responses only. To connect a model, save an OpenAI key with ./setup.sh or
+export one of OPENAI_API_KEY, ANTHROPIC_API_KEY, NVIDIA_API_KEY or
+OPENROUTER_API_KEY. For a local model, set OLLAMA_API_BASE=http://localhost:11434/v1.
+Use --provider offline to stay offline even when a key is configured.
+
+Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
+    )
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
-    parser.add_argument("--bus-dir", help="Override .cadre bus directory")
-    parser.add_argument("--trace-file", help="Override traces.jsonl path")
+    parser.add_argument("--bus-dir", help="Use a different directory for the task queue")
+    parser.add_argument("--trace-file", help="Use a different file for recording task history")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_chat = sub.add_parser("chat", help="One-shot or interactive direct-to-model chat")
-    p_chat.add_argument("prompt", nargs="*", help="Prompt text (omit for interactive REPL)")
+    p_chat = sub.add_parser("chat", help="Ask a question or start an interactive conversation")
+    p_chat.add_argument("prompt", nargs="*", help="Question or request (omit for an interactive conversation)")
     p_chat.add_argument("--provider", help="Provider: auto|nvidia|openai|anthropic|openrouter|ollama|offline")
     p_chat.add_argument("--model", help="Override model name")
-    p_chat.add_argument("--origin", default="user", help="Task origin for Karen taint tracking (default: user)")
+    p_chat.add_argument("--origin", default="user", help="Where the request came from: user, web, email, or external (default: user)")
     p_chat.add_argument("--tier", type=int, choices=(0, 1, 2), help="Force routing tier")
 
-    p_route = sub.add_parser("route", help="Inspect deterministic-first routing without executing")
+    p_route = sub.add_parser("route", help="Show how a task would be handled, without running it")
     p_route.add_argument("goal", nargs="+")
     p_route.add_argument("--origin", default="user")
     p_route.add_argument("--tier", type=int, choices=(0, 1, 2))
     p_route.add_argument("--plugins-file", help="Path to plugins.json")
 
-    p_run = sub.add_parser("run", help="Route and execute a task")
+    p_run = sub.add_parser("run", help="Run a task using local tools or a configured AI model")
     p_run.add_argument("goal", nargs="+")
-    p_run.add_argument("--provider", help="Provider override")
+    p_run.add_argument("--provider", help="Provider: auto, openai, anthropic, nvidia, openrouter, ollama, or offline")
     p_run.add_argument("--model", help="Model override")
     p_run.add_argument("--origin", default="user")
     p_run.add_argument("--tier", type=int, choices=(0, 1, 2))
-    p_run.add_argument("--budget", type=float, default=0.50, help="Hard USD spend cap for this run")
-    p_run.add_argument("--bus", action="store_true", help="Queue onto the local task bus instead of running inline")
+    p_run.add_argument("--budget", type=float, default=0.50, help="Stop before another model call once estimated cost reaches this USD amount (default: 0.50)")
+    p_run.add_argument("--bus", action="store_true", help="Add the task to the queue instead of running it now")
     p_run.add_argument("--action", default="work", choices=("work", "email", "spend", "delete", "publish"))
     p_run.add_argument("--priority", default="normal", choices=("high", "normal", "low"))
 
-    sub.add_parser("status", help="Show bus status, pending Karen approvals, sandbox, and trace stats")
+    sub.add_parser("status", help="Show queued tasks, pending approvals, isolation, and usage")
 
-    p_app = sub.add_parser("approve", help="Approve a task waiting on Karen's gate")
+    p_app = sub.add_parser("approve", help="Record approval for a queued task awaiting your review")
     p_app.add_argument("task_id")
     p_app.add_argument("--note", default="approved by owner via CLI")
 
-    p_den = sub.add_parser("deny", help="Deny a task waiting on Karen's gate")
+    p_den = sub.add_parser("deny", help="Deny a queued task awaiting your review")
     p_den.add_argument("task_id")
     p_den.add_argument("--note", default="denied by owner via CLI")
 
-    p_tr = sub.add_parser("trace", help="Inspect OTel traces or replay them offline for $0")
+    p_tr = sub.add_parser("trace", help="Show usage or replay a previous run offline")
     tr_sub = p_tr.add_subparsers(dest="trace_cmd", required=True)
-    p_ts = tr_sub.add_parser("stats", help="Aggregate token/cost/bloat/Karen metrics")
+    p_ts = tr_sub.add_parser("stats", help="Show token usage, estimated cost, and safety decisions")
     p_ts.add_argument("--file", help="Path to traces.jsonl")
-    p_trp = tr_sub.add_parser("replay", help="Deterministically replay a trace offline for $0")
+    p_trp = tr_sub.add_parser("replay", help="Replay a recorded run offline without calling a model")
     p_trp.add_argument("trace_id", nargs="?", help="Trace ID to replay (defaults to latest)")
     p_trp.add_argument("--file", help="Path to traces.jsonl")
 
-    p_pl = sub.add_parser("plugins", help="Manage plugin/MCP registry and lazy tool-schema loading")
+    p_pl = sub.add_parser("plugins", help="List and inspect integrations")
     pl_sub = p_pl.add_subparsers(dest="plugins_cmd", required=True)
     p_pl_list = pl_sub.add_parser("list", help="List declared plugins and tool counts")
     p_pl_list.add_argument("--file", help="Path to plugins.json")
     p_pl_list.add_argument("--all", action="store_true", help="Include disabled plugins")
-    p_pl_det = pl_sub.add_parser("detect", help="Auto-detect local MCP server names (never reads secrets)")
+    p_pl_det = pl_sub.add_parser("detect", help="Find integration names in local MCP configuration files")
     p_pl_det.add_argument("--paths", nargs="*", help="Optional explicit config paths to scan")
-    p_pl_match = pl_sub.add_parser("match", help="Show which tools lazy-load for a task and tokens saved")
+    p_pl_match = pl_sub.add_parser("match", help="Show which integrations match a task")
     p_pl_match.add_argument("task", nargs="+")
     p_pl_match.add_argument("--file", help="Path to plugins.json")
     p_pl_match.add_argument("--max-tools", type=int, default=3)
 
-    p_sb = sub.add_parser("sandbox", help="Inspect container/VM backend isolation")
+    p_sb = sub.add_parser("sandbox", help="Check container isolation")
     sb_sub = p_sb.add_subparsers(dest="sandbox_cmd", required=True)
-    sb_sub.add_parser("check", help="Check Docker/Podman availability and hardening policy")
+    sb_sub.add_parser("check", help="Check Docker or Podman availability and isolation settings")
 
     return parser
 
@@ -381,6 +475,15 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_plugins(args)
         if args.command == "sandbox":
             return _cmd_sandbox(args)
+    except urllib.error.HTTPError as exc:
+        print(f"error: model provider returned HTTP {exc.code}. Check your API key, model name, and account access.", file=sys.stderr)
+        return 1
+    except urllib.error.URLError as exc:
+        print(f"error: could not reach the model provider ({exc.reason}). Check your connection or use --provider offline.", file=sys.stderr)
+        return 1
+    except TimeoutError:
+        print("error: the model provider timed out. Try again later.", file=sys.stderr)
+        return 1
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

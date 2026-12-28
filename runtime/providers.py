@@ -411,6 +411,13 @@ def provider_from_env(
 ) -> Provider:
     """Resolve a direct model provider from environment variables, falling back to OfflineProvider."""
     choice = (provider_name or os.environ.get("CADRE_PROVIDER") or "auto").lower()
+    supported = {"auto", "offline", "nvidia", "nemotron", "anthropic", "openai",
+                 "openrouter", "ollama", "local"}
+    if choice not in supported:
+        raise ValueError(
+            f"Unknown provider '{choice}'. Choose from: auto, offline, openai, anthropic, "
+            "nvidia, openrouter, ollama."
+        )
 
     if choice == "offline":
         return OfflineProvider()

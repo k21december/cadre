@@ -27,7 +27,7 @@ Wrapping one agent CLI inside another ("a call of a call") stacks hidden system 
 └──────────────┬───────────────────────────────────────┬───────────────┘
                ▼                                       ▼
 ┌─────────────────────────────────┐     ┌──────────────────────────────┐
-│  Karen Kernel Gate (karen/)     │     │  Isolated Backend (sandbox/) │
+│  Karen Safety Gate (karen/)     │     │  Isolated Backend (sandbox/) │
 │  • Code-level default-deny      │     │  • Docker/Podman non-root    │
 │  • Origin taint tracking        │     │  • --cap-drop=ALL, ro rootfs │
 │    (user vs web/email/external) │     │  • /control-plane:ro         │
@@ -64,13 +64,13 @@ Every task is classified before any model is called:
 
 Each decision emits a `router.route` OTel span recording the tier, explanation, estimated tokens/cost, and origin taint status.
 
-## Pillar 3: Kernel-Level Karen + Isolated Container/VM Backend (`karen/`, `sandbox/`)
+## Pillar 3: Application-Level Karen + Isolated Container/VM Backend (`karen/`, `sandbox/`)
 
 ### Origin Taint Tracking (`karen/karen_gate.py`)
 - **Trusted origins**: `user`, `owner`, `cli`.
 - **Tainted origins (default-deny)**: `web`, `email`, `external`, `x`, `rss`, `webhook`, `untrusted`, or any unknown/missing origin.
 - **Propagation**: `propagate_taint(parent, child)` ensures once a workflow touches untrusted external content, every downstream task stays tainted.
-- **Enforcement**: `decide_v2(action, origin=...)` unconditionally **blocks** side-effect actions (`email`, `spend`, `delete`, `publish`, `push`, `shell_write`, `network_write`, `trade`) from tainted origins — even if the action would otherwise fall within a spend cap or email window. Prompt injection cannot bypass a code-level kernel check.
+- **Enforcement**: `decide_v2(action, origin=...)` unconditionally **blocks** side-effect actions (`email`, `spend`, `delete`, `publish`, `push`, `shell_write`, `network_write`, `trade`) from tainted origins — even if the action would otherwise fall within a spend cap or email window. This enforcement depends on callers marking external input with the correct origin.
 
 ### Container / VM Isolation (`sandbox/`)
 - `sandbox/Dockerfile.worker`: Hardened Python 3.12-slim non-root worker (`UID 10001`).
@@ -83,7 +83,7 @@ Each decision emits a `router.route` OTel span recording the tier, explanation, 
 - **Prompt-bloat detection**: `analyze_traces()` tracks prompt/completion/cached tokens, cache hit rate, per-model USD cost, and flags calls with excessive prompt tokens or prompt-to-completion ratios.
 - **`telemetry/replay.py`**: Replays any recorded trace offline for **$0** against mocked LLM/tool outputs while re-evaluating Karen's current policy gate and the router. Loosening a Karen gate (`block`/`ask` -> `approve`) is flagged as a hard **regression**.
 
-## Pillar 5: Plugin / MCP Registry + Lazy Tool-Schema Loading (`runtime/plugins.py`, `plugins.example.json`)
+## Plugin / MCP Registry + Lazy Tool-Schema Loading (`runtime/plugins.py`, `plugins.example.json`)
 
 Stuffing every installed MCP server's tool schemas into every LLM call is one of the biggest sources of prompt bloat. Cadre v2 solves this with a declarative, secret-free plugin registry:
 
@@ -91,3 +91,9 @@ Stuffing every installed MCP server's tool schemas into every LLM call is one of
 - **Lazy Tool-Schema Loading (`select_tools_for_task`)**: Before each LLM call, `DirectAgent` selects only the 1–3 tool schemas relevant to the prompt and logs `llm.tools_total`, `llm.tools_loaded`, and `llm.schema_tokens_saved` on every `llm.call` OTel span.
 - **Connector-First Routing (`jarvis/router.py`)**: When a task matches a fast registered connector (`gmail`, `google-calendar`, `github`, `notion`, `firecrawl`, `google-drive`), the router prefers that connector over slow browser automation (`klaus`), falling back to `klaus` only when no connector matches.
 - **Karen Gating Preserved**: Every plugin tool carries `action_kind` and `side_effect` metadata so Karen's taint-tracking gate still blocks tainted side-effect plugin calls.
+
+## Current scope
+
+- The direct command-line runtime runs on the host. Container isolation applies to commands executed through `SandboxRunner`. The local fallback removes secret environment variables but does not isolate the filesystem or network.
+- The plugin registry describes integrations and selects relevant tool declarations. Declaring a plugin does not connect to an external service; executable behavior requires a registered tool handler. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+- Budget checks use estimated costs and stop before the next model call; a single call can exceed the remaining budget.
