@@ -1,0 +1,10 @@
+{
+  "ntfy_topic": "your-alerts-topic",
+  "approve_topic": "",
+  "council_pin": "",
+  "claude_bin": "claude",
+  "review_model": "",
+  "project_budget_usd": 10,
+  "phase_budget_usd": 4,
+  "auto_push": false
+}
