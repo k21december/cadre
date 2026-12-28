@@ -30,3 +30,33 @@ jobs:
         run: pip install -q playwright==1.59.0 && python -m playwright install --with-deps chromium
       - name: make check
         run: make check
+
+  # Cami, Jarvis, Karen and Edith: fake engines and webhooks, no keys.
+  agents:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install
+        run: python -m venv cami/.venv && cami/.venv/bin/pip install -q -r cami/requirements.txt
+      # test_phase3_browser.py needs Xvfb, x11vnc and noVNC on the machine, so it is a local test.
+      - name: cami and jarvis
+        run: cd cami && .venv/bin/python -m pytest -q tests ../jarvis --ignore tests/test_phase3_browser.py
+      - name: karen and edith
+        run: cami/.venv/bin/python -m pytest -q karen edith
+
+  hud:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: hud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
