@@ -1,0 +1,230 @@
+{
+  "schema": "cadre.plugins.v2",
+  "plugins": [
+    {
+      "name": "gmail",
+      "kind": "mcp",
+      "domains": ["email", "inbox", "messages"],
+      "cost_tier": "free",
+      "latency_tier": "fast",
+      "side_effects": true,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "gmail_search",
+          "description": "Search email threads by sender, subject, or query.",
+          "action_kind": "read",
+          "side_effect": false,
+          "keywords": ["email", "gmail", "inbox", "thread", "sender", "mail"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string" },
+              "limit": { "type": "integer" }
+            },
+            "required": ["query"]
+          }
+        },
+        {
+          "name": "gmail_send",
+          "description": "Send an email message (requires Karen approval; blocked on tainted origins).",
+          "action_kind": "email",
+          "side_effect": true,
+          "keywords": ["send email", "reply", "compose", "mail"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "to": { "type": "string" },
+              "subject": { "type": "string" },
+              "body": { "type": "string" }
+            },
+            "required": ["to", "subject", "body"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "google-calendar",
+      "kind": "mcp",
+      "domains": ["calendar", "schedule", "meetings"],
+      "cost_tier": "free",
+      "latency_tier": "fast",
+      "side_effects": true,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "calendar_list_events",
+          "description": "List upcoming calendar events in a date range.",
+          "action_kind": "read",
+          "side_effect": false,
+          "keywords": ["calendar", "schedule", "meeting", "events", "availability", "free"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "start": { "type": "string" },
+              "end": { "type": "string" }
+            }
+          }
+        },
+        {
+          "name": "calendar_create_event",
+          "description": "Create a calendar event or invite (side-effect, gated by Karen).",
+          "action_kind": "publish",
+          "side_effect": true,
+          "keywords": ["book meeting", "schedule event", "invite", "calendar"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" },
+              "start": { "type": "string" },
+              "attendees": { "type": "array", "items": { "type": "string" } }
+            },
+            "required": ["title", "start"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "github",
+      "kind": "mcp",
+      "domains": ["github", "code", "git"],
+      "cost_tier": "free",
+      "latency_tier": "fast",
+      "side_effects": true,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "github_list_issues",
+          "description": "List or search GitHub issues and pull requests in a repository.",
+          "action_kind": "read",
+          "side_effect": false,
+          "keywords": ["github", "issue", "pr", "pull request", "repo", "commit", "ci"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "repo": { "type": "string" },
+              "state": { "type": "string" }
+            },
+            "required": ["repo"]
+          }
+        },
+        {
+          "name": "github_create_issue",
+          "description": "Open a new GitHub issue or comment (side-effect, gated by Karen).",
+          "action_kind": "publish",
+          "side_effect": true,
+          "keywords": ["create issue", "open pr", "github", "comment"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "repo": { "type": "string" },
+              "title": { "type": "string" },
+              "body": { "type": "string" }
+            },
+            "required": ["repo", "title"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "notion",
+      "kind": "mcp",
+      "domains": ["notion", "docs", "notes", "wiki"],
+      "cost_tier": "free",
+      "latency_tier": "fast",
+      "side_effects": true,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "notion_search",
+          "description": "Search Notion pages and databases by keyword.",
+          "action_kind": "read",
+          "side_effect": false,
+          "keywords": ["notion", "wiki", "notes", "database", "page", "doc"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string" }
+            },
+            "required": ["query"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "firecrawl",
+      "kind": "mcp",
+      "domains": ["search", "web", "scrape", "docs"],
+      "cost_tier": "low",
+      "latency_tier": "fast",
+      "side_effects": false,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "web_search",
+          "description": "Search the public web and return clean markdown snippets.",
+          "action_kind": "search",
+          "side_effect": false,
+          "keywords": ["search", "web", "lookup", "find online", "news", "docs", "url", "scrape"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string" }
+            },
+            "required": ["query"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "google-drive",
+      "kind": "mcp",
+      "domains": ["drive", "files", "documents"],
+      "cost_tier": "free",
+      "latency_tier": "fast",
+      "side_effects": false,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "drive_search",
+          "description": "Find files and folders in Google Drive.",
+          "action_kind": "read",
+          "side_effect": false,
+          "keywords": ["drive", "google doc", "spreadsheet", "sheet", "folder", "pdf"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string" }
+            },
+            "required": ["query"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "klaus-browser",
+      "kind": "builtin",
+      "domains": ["browser", "ui"],
+      "cost_tier": "medium",
+      "latency_tier": "slow",
+      "side_effects": true,
+      "enabled": true,
+      "tools": [
+        {
+          "name": "browser_navigate",
+          "description": "Drive a real Playwright browser when no fast API connector exists.",
+          "action_kind": "work",
+          "side_effect": false,
+          "keywords": ["browser", "click", "form", "screenshot", "playwright", "webpage"],
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" }
+            },
+            "required": ["url"]
+          }
+        }
+      ]
+    }
+  ]
+}

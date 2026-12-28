@@ -22,6 +22,7 @@ from typing import Any
 
 from karen.karen_gate import is_tainted
 from runtime.direct_agent import safe_math_eval
+from runtime.plugins import PluginRegistry, match_best_connector
 
 TIER_0_DETERMINISTIC = 0
 TIER_1_DUME = 1
@@ -46,6 +47,11 @@ _TIER2_KEYWORDS = re.compile(
     re.I,
 )
 
+_BROWSER_KEYWORDS = re.compile(
+    r"\b(browser|playwright|click|fill\s+(?:out\s+)?(?:a\s+)?form|screenshot|open\s+webpage|navigate\s+to|log\s*in\s+to)\b",
+    re.I,
+)
+
 _TIER1_KEYWORDS = re.compile(
     r"\b("
     r"triage|classify|label|grade|score|summarize|extract|categorize|rank|compare|draft|explain|translate"
@@ -64,12 +70,18 @@ class RoutingDecision:
     origin: str = "user"
     tainted: bool = False
     handler: str | None = None
+    plugin_name: str | None = None
+    plugin_domain: str | None = None
+    connector_preferred: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "tier": self.tier,
             "worker": self.worker,
             "handler": self.handler,
+            "plugin_name": self.plugin_name,
+            "plugin_domain": self.plugin_domain,
+            "connector_preferred": self.connector_preferred,
             "reason": self.reason,
             "estimated_tokens": self.estimated_tokens,
             "estimated_cost_usd": self.estimated_cost_usd,
@@ -102,6 +114,7 @@ def route(
     origin: str = "user",
     force_tier: int | None = None,
     tracer: Any = None,
+    plugin_registry: PluginRegistry | None = None,
 ) -> RoutingDecision:
     """Route a task to Tier 0 (deterministic), Tier 1 (DumE), or Tier 2 (Edith)."""
     if not goal or not goal.strip():
@@ -164,6 +177,31 @@ def route(
             origin=origin,
             tainted=tainted,
         )
+    elif plugin_registry is not None and match_best_connector(goal, plugin_registry)[0] is not None:
+        plugin, dom, _score = match_best_connector(goal, plugin_registry)
+        assert plugin is not None
+        decision = RoutingDecision(
+            tier=TIER_1_DUME,
+            worker="dume",
+            plugin_name=plugin.name,
+            plugin_domain=dom,
+            connector_preferred=True,
+            reason=f"fast connector '{plugin.name}' matched domain '{dom}'; preferred over browser automation",
+            estimated_tokens=450,
+            estimated_cost_usd=0.0,
+            origin=origin,
+            tainted=tainted,
+        )
+    elif _BROWSER_KEYWORDS.search(goal):
+        decision = RoutingDecision(
+            tier=TIER_1_DUME,
+            worker="klaus",
+            reason="no matching connector plugin; falling back to browser automation (klaus)",
+            estimated_tokens=1200,
+            estimated_cost_usd=0.002,
+            origin=origin,
+            tainted=tainted,
+        )
     elif _TIER1_KEYWORDS.search(goal):
         decision = RoutingDecision(
             tier=TIER_1_DUME,
@@ -197,6 +235,8 @@ def route(
                 "router.estimated_cost_usd": decision.estimated_cost_usd,
                 "router.origin": decision.origin,
                 "router.tainted": decision.tainted,
+                "router.plugin": decision.plugin_name or "",
+                "router.connector_preferred": decision.connector_preferred,
                 "router.goal": goal,
             },
         ):

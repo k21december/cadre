@@ -82,3 +82,12 @@ Each decision emits a `router.route` OTel span recording the tier, explanation, 
 - **`telemetry/otel.py`**: W3C-compatible `Tracer` and `Span` exporting to `.cadre/traces.jsonl` (and mirroring to the OpenTelemetry Python SDK when installed). Instruments `frontend.cli`, `router.route`, `tier0.exec`, `agent.run`, `llm.call`, `tool.exec`, `karen.gate`, and `sandbox.exec`.
 - **Prompt-bloat detection**: `analyze_traces()` tracks prompt/completion/cached tokens, cache hit rate, per-model USD cost, and flags calls with excessive prompt tokens or prompt-to-completion ratios.
 - **`telemetry/replay.py`**: Replays any recorded trace offline for **$0** against mocked LLM/tool outputs while re-evaluating Karen's current policy gate and the router. Loosening a Karen gate (`block`/`ask` -> `approve`) is flagged as a hard **regression**.
+
+## Pillar 5: Plugin / MCP Registry + Lazy Tool-Schema Loading (`runtime/plugins.py`, `plugins.example.json`)
+
+Stuffing every installed MCP server's tool schemas into every LLM call is one of the biggest sources of prompt bloat. Cadre v2 solves this with a declarative, secret-free plugin registry:
+
+- **Declarative + Auto-Detected Registry**: Users declare installed connectors in `.cadre/plugins.json` (starting from `plugins.example.json`) or run `./cadre plugins detect` to discover MCP server **names only** from Claude Code / Cursor / `~/.config/cadre/plugins.json` without ever reading env vars, tokens, or personal data.
+- **Lazy Tool-Schema Loading (`select_tools_for_task`)**: Before each LLM call, `DirectAgent` selects only the 1–3 tool schemas relevant to the prompt and logs `llm.tools_total`, `llm.tools_loaded`, and `llm.schema_tokens_saved` on every `llm.call` OTel span.
+- **Connector-First Routing (`jarvis/router.py`)**: When a task matches a fast registered connector (`gmail`, `google-calendar`, `github`, `notion`, `firecrawl`, `google-drive`), the router prefers that connector over slow browser automation (`klaus`), falling back to `klaus` only when no connector matches.
+- **Karen Gating Preserved**: Every plugin tool carries `action_kind` and `side_effect` metadata so Karen's taint-tracking gate still blocks tainted side-effect plugin calls.

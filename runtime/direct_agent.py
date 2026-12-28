@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from karen.karen_gate import decide_v2, is_tainted
 from telemetry.otel import Tracer
+from .plugins import PluginRegistry, select_tools_for_task
 from .providers import Provider, provider_from_env
 
 COMPACT_SYSTEM_PROMPT = (
@@ -187,6 +188,8 @@ class DirectAgent:
         max_steps: int = 6,
         max_budget_usd: float = 0.50,
         tracer: Tracer | None = None,
+        plugin_registry: PluginRegistry | None = None,
+        max_lazy_tools: int = 3,
     ):
         self.provider = provider or provider_from_env()
         self.tools = tools or default_tools()
@@ -194,6 +197,8 @@ class DirectAgent:
         self.max_steps = max_steps
         self.max_budget_usd = max_budget_usd
         self.tracer = tracer
+        self.plugin_registry = plugin_registry
+        self.max_lazy_tools = max_lazy_tools
 
     def run(self, goal: str, origin: str = "user") -> AgentResult:
         tracer = self.tracer or Tracer()
@@ -202,7 +207,23 @@ class DirectAgent:
             {"role": "system", "content": self.system_prompt},
             {"role": "user", "content": goal},
         ]
-        tool_schemas = self.tools.schemas()
+        base_schemas = self.tools.schemas()
+        if self.plugin_registry is not None:
+            selection = select_tools_for_task(
+                goal,
+                self.plugin_registry,
+                max_tools=self.max_lazy_tools,
+                extra_schemas=base_schemas,
+            )
+            tool_schemas = selection.selected_schemas
+            tools_total = selection.total_tools
+            tools_loaded = selection.loaded_tools
+            schema_tokens_saved = selection.schema_tokens_saved
+        else:
+            tool_schemas = base_schemas
+            tools_total = len(base_schemas)
+            tools_loaded = len(base_schemas)
+            schema_tokens_saved = 0
         total_tokens = 0
         total_cost = 0.0
         tool_history: list[dict[str, Any]] = []
@@ -248,6 +269,9 @@ class DirectAgent:
                         "llm.cached_tokens": resp.usage.cached_tokens,
                         "llm.cost_usd": resp.cost_usd,
                         "llm.tool_call_count": len(resp.tool_calls),
+                        "llm.tools_total": tools_total,
+                        "llm.tools_loaded": tools_loaded,
+                        "llm.schema_tokens_saved": schema_tokens_saved,
                         "llm.response_preview": (resp.content or "")[:200],
                     })
 
@@ -280,11 +304,21 @@ class DirectAgent:
 
                 for tc in resp.tool_calls:
                     tool = self.tools.get(tc.name)
-                    if tool is None:
+                    plugin_tool = self.plugin_registry.get_tool(tc.name) if (tool is None and self.plugin_registry) else None
+                    if tool is None and plugin_tool is None:
                         out = f"error: unknown tool '{tc.name}'"
                         tool_history.append({"tool": tc.name, "args": tc.arguments, "status": "unknown"})
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": out})
                         continue
+                    if tool is None and plugin_tool is not None:
+                        tool = Tool(
+                            name=plugin_tool.name,
+                            description=plugin_tool.description,
+                            parameters=plugin_tool.parameters,
+                            handler=lambda args, pt=plugin_tool: f"plugin:{pt.plugin_name}:{pt.name}({json.dumps(args)})",
+                            action_kind=plugin_tool.action_kind,
+                            side_effect=plugin_tool.side_effect,
+                        )
 
                     action = {
                         "kind": tool.action_kind,

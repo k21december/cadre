@@ -20,6 +20,16 @@ from .direct_agent import (
     ToolRegistry,
     default_tools,
 )
+from .plugins import (
+    PluginRegistry,
+    PluginSpec,
+    PluginTool,
+    ToolSelection,
+    detect_local_mcp_configs,
+    estimate_schema_tokens,
+    match_best_connector,
+    select_tools_for_task,
+)
 
 __all__ = [
     "AnthropicProvider",
@@ -38,4 +48,12 @@ __all__ = [
     "Tool",
     "ToolRegistry",
     "default_tools",
+    "PluginRegistry",
+    "PluginSpec",
+    "PluginTool",
+    "ToolSelection",
+    "detect_local_mcp_configs",
+    "estimate_schema_tokens",
+    "match_best_connector",
+    "select_tools_for_task",
 ]

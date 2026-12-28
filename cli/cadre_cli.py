@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
 from jarvis.bus import Bus
 from jarvis.router import TIER_0_DETERMINISTIC, execute_tier0, route
 from runtime.direct_agent import DirectAgent, default_tools
+from runtime.plugins import PluginRegistry, detect_local_mcp_configs, select_tools_for_task
 from runtime.providers import provider_from_env
 from sandbox.runner import SandboxRunner
 from telemetry.otel import Tracer, analyze_traces, default_trace_path, load_spans
@@ -126,11 +127,13 @@ def _cmd_chat(args: argparse.Namespace) -> int:
 def _cmd_route(args: argparse.Namespace) -> int:
     goal = " ".join(args.goal).strip()
     tracer = Tracer(trace_file=Path(args.trace_file)) if args.trace_file else None
-    dec = route(goal, origin=args.origin, force_tier=args.tier, tracer=tracer)
+    reg = PluginRegistry.load_default(args.plugins_file) if getattr(args, "plugins_file", None) else PluginRegistry.load_default()
+    dec = route(goal, origin=args.origin, force_tier=args.tier, tracer=tracer, plugin_registry=reg)
     if args.json:
         print(json.dumps(dec.to_dict(), indent=2))
     else:
-        print(f"Tier {dec.tier} -> {dec.worker}" + (f" ({dec.handler})" if dec.handler else ""))
+        suffix = f" ({dec.handler})" if dec.handler else (f" [plugin: {dec.plugin_name}]" if dec.plugin_name else "")
+        print(f"Tier {dec.tier} -> {dec.worker}{suffix}")
         print(f"Reason: {dec.reason}")
         print(f"Estimate: ~{dec.estimated_tokens} tokens, ~${dec.estimated_cost_usd:.4f} | origin={dec.origin} tainted={dec.tainted}")
     return 0
@@ -237,6 +240,46 @@ def _cmd_trace(args: argparse.Namespace) -> int:
     return 2
 
 
+def _cmd_plugins(args: argparse.Namespace) -> int:
+    if args.plugins_cmd == "list":
+        reg = PluginRegistry.load_default(args.file)
+        plugins = reg.list_plugins(enabled_only=not args.all)
+        if args.json:
+            print(json.dumps([p.to_dict() for p in plugins], indent=2))
+        else:
+            print(f"Registered plugins: {len(plugins)} ({len(reg.all_tools())} tools total)")
+            for p in plugins:
+                se = "side-effects" if p.side_effects else "read-only"
+                print(f"  - {p.name} [{p.kind}] domains={','.join(p.domains)} ({p.latency_tier}/{p.cost_tier}, {se}, {len(p.tools)} tools)")
+        return 0
+
+    if args.plugins_cmd == "detect":
+        paths = [Path(x) for x in args.paths] if args.paths else None
+        detected = detect_local_mcp_configs(search_paths=paths)
+        if args.json:
+            print(json.dumps([p.to_dict() for p in detected], indent=2))
+        else:
+            print(f"Detected local MCP/plugin entries (names only, zero secrets read): {len(detected)}")
+            for p in detected:
+                print(f"  - {p.name} (from {p.source}) domains={','.join(p.domains)}")
+        return 0
+
+    if args.plugins_cmd == "match":
+        reg = PluginRegistry.load_default(args.file)
+        task = " ".join(args.task).strip()
+        sel = select_tools_for_task(task, reg, max_tools=args.max_tools)
+        if args.json:
+            print(json.dumps(sel.to_dict(), indent=2))
+        else:
+            print(f"Matched plugins: {', '.join(p.name for p in sel.selected_plugins) or '(none)'}")
+            print(f"Lazy tools loaded: {sel.loaded_tools}/{sel.total_tools} | Schema tokens saved: {sel.schema_tokens_saved} ({sel.loaded_schema_tokens}/{sel.total_schema_tokens} tokens)")
+            for t in sel.selected_tools:
+                tag = f"side-effect:{t.action_kind}" if t.side_effect else t.action_kind
+                print(f"  - {t.name} ({t.plugin_name}, {tag})")
+        return 0
+    return 2
+
+
 def _cmd_sandbox(args: argparse.Namespace) -> int:
     runner = SandboxRunner(auto_detect=True)
     info = runner.status()
@@ -266,6 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_route.add_argument("goal", nargs="+")
     p_route.add_argument("--origin", default="user")
     p_route.add_argument("--tier", type=int, choices=(0, 1, 2))
+    p_route.add_argument("--plugins-file", help="Path to plugins.json")
 
     p_run = sub.add_parser("run", help="Route and execute a task")
     p_run.add_argument("goal", nargs="+")
@@ -296,6 +340,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_trp.add_argument("trace_id", nargs="?", help="Trace ID to replay (defaults to latest)")
     p_trp.add_argument("--file", help="Path to traces.jsonl")
 
+    p_pl = sub.add_parser("plugins", help="Manage plugin/MCP registry and lazy tool-schema loading")
+    pl_sub = p_pl.add_subparsers(dest="plugins_cmd", required=True)
+    p_pl_list = pl_sub.add_parser("list", help="List declared plugins and tool counts")
+    p_pl_list.add_argument("--file", help="Path to plugins.json")
+    p_pl_list.add_argument("--all", action="store_true", help="Include disabled plugins")
+    p_pl_det = pl_sub.add_parser("detect", help="Auto-detect local MCP server names (never reads secrets)")
+    p_pl_det.add_argument("--paths", nargs="*", help="Optional explicit config paths to scan")
+    p_pl_match = pl_sub.add_parser("match", help="Show which tools lazy-load for a task and tokens saved")
+    p_pl_match.add_argument("task", nargs="+")
+    p_pl_match.add_argument("--file", help="Path to plugins.json")
+    p_pl_match.add_argument("--max-tools", type=int, default=3)
+
     p_sb = sub.add_parser("sandbox", help="Inspect container/VM backend isolation")
     sb_sub = p_sb.add_subparsers(dest="sandbox_cmd", required=True)
     sb_sub.add_parser("check", help="Check Docker/Podman availability and hardening policy")
@@ -321,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_approve_deny(args, approve=False)
         if args.command == "trace":
             return _cmd_trace(args)
+        if args.command == "plugins":
+            return _cmd_plugins(args)
         if args.command == "sandbox":
             return _cmd_sandbox(args)
     except ValueError as exc:
