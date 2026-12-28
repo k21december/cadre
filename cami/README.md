@@ -1,6 +1,6 @@
-# Cami: the assistant that takes every request
+# Cami: the voice and browsing assistant
 
-Cami is the front door of Cadre. A request arrives by voice, by text or from the [HUD](../hud/README.md), and she sends it to the cheapest thing that can handle it. Most requests never reach an AI model: plain Python rules answer them in milliseconds, for free.
+Cami is one of the workers in Cadre: she handles voice and browsing, and gets tasks from [Jarvis](../jarvis/README.md) or the [HUD](../hud/README.md). She also has her own router, so she can become the front door later. A request arrives by voice, by text or from the HUD, and she sends it to the cheapest thing that can handle it. Most requests never reach an AI model: plain Python rules answer them in milliseconds, for free.
 
 ## Where a request goes
 

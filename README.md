@@ -12,32 +12,31 @@ Built with Claude Code as a pair programmer; the architecture, evals and design 
 
 ```mermaid
 flowchart TB
-  you(["You"])
-  hud["HUD<br/>web dashboard and voice"]
-  cami["Cami<br/>takes every request"]
-  jarvis["Jarvis<br/>Grok bot in the cloud"]
-  karen["Karen<br/>rule gate and reviewer"]
-  edith["Edith<br/>Claude Code, builds and fixes"]
-  klaus["Klaus<br/>agent engine: planner, policy, workers"]
-  board[("Task board")]
-  out["Outside world<br/>email, git push, spending"]
+  you(["You<br/>phone or laptop"])
+  jarvis["Jarvis: front door and orchestrator<br/>Grok bot, splits requests into tasks"]
+  bus[("Task bus<br/>tasks.jsonl")]
+  edith["Edith<br/>builds, code, email"]
+  klaus["Klaus<br/>browser tasks"]
+  cami["Cami<br/>voice and browsing"]
+  scripts["Scripts<br/>routine jobs"]
+  karen{"Karen<br/>checks every result<br/>against the task and the rules"}
+  events[("Events<br/>events.jsonl and the HUD Now view")]
+  out["Outside world<br/>email, money, publishing"]
 
-  you -- "voice, text, approvals" --> hud
-  you -- "text messages" --> jarvis
-  hud --> cami
-  jarvis -- "relay, can ask but not start" --> cami
-  cami -- "build or fix" --> edith
-  cami -- "browser tasks" --> klaus
-  cami -- "plain questions" --> karen
-  cami -- "through Karen's gate" --> jarvis
-  edith -- "paused build" --> karen
-  karen -- "fix, or a question for you" --> hud
-  karen -- "approved work only" --> out
-  cami --- board
-  edith --- board
-  karen --- board
-  jarvis --- board
+  you -- "every request" --> jarvis
+  jarvis -- "one task per worker" --> bus
+  bus --> edith & klaus & cami & scripts
+  edith & klaus & cami & scripts -- "result" --> karen
+  edith & klaus & cami & scripts -. "progress" .-> events
+  karen -- "fail: back with the reason" --> bus
+  karen -- "unsure, or a risky action: your tap" --> you
+  karen -- "allowed by the rules, or approved by you" --> out
+  karen -- "pass: done" --> events
+  events --> jarvis
+  jarvis -- "final result" --> you
 ```
+
+Cami is a worker today. Her routing code is still in [cami/](cami/README.md), so she can become the front door later without changing the workers, the bus or Karen.
 
 ## The agents
 
@@ -51,9 +50,9 @@ You give Klaus a goal in plain language. A planner turns it into typed tool call
 
 ### Cami, the assistant: [cami/](cami/README.md)
 
-Cami takes every request, by voice or text. Plain rules handle most of them for free: opening a site, reporting on a project, estimating a cost. The rest she passes on. Anything that would send, delete or buy something waits for your tap.
+Cami handles voice and simple browsing. Plain rules handle most requests for free: opening a site, reporting on a project, estimating a cost. She can also route work to the other agents, which is how she could become the front door later. Anything that would send, delete or buy something waits for your tap.
 
-**Hands work to:** Edith (build and fix), Karen (questions about what's going on), Jarvis (his own routines and searches on X), Klaus (the browser). **Gets work from:** the HUD, your phone, and Jarvis.
+**Hands work to:** Edith (build and fix), Karen (questions about what's going on), Jarvis (his own routines and searches on X), Klaus (the browser). **Gets work from:** Jarvis over the task bus, and the HUD.
 
 ### Karen, the reviewer: [karen/](karen/README.md)
 
@@ -65,13 +64,13 @@ Karen has a rule gate with no AI in front of everything that leaves the system, 
 
 Edith is Claude Code on an always-on Linux box, with my setup around it: standing instructions, a hand-off file between sessions, a supervisor that runs long builds in phases under a dollar cap, and scripts that restart everything after a crash. A phase counts as done only when its check passes.
 
-**Hands work to:** Karen, when a build pauses or is ready to push. **Gets work from:** Cami and you.
+**Hands work to:** Karen, when a build pauses or is ready to push. **Gets work from:** Jarvis over the task bus, and you.
 
-### Jarvis, the phone line: [jarvis/](jarvis/README.md)
+### Jarvis, the front door: [jarvis/](jarvis/README.md)
 
-Jarvis is a Grok bot in the cloud that I can text. He forwards requests to Cami and sends back her short answer, and one of his routines keeps the box awake. A forwarded text can ask questions, but it can't start a job.
+Jarvis is a Grok bot in the cloud that I can text. He splits each request into tasks, puts them on the task bus for the right worker, reads the events, and tells me the result. He can't approve anything: risky actions wait for my tap, and a task that came from a web page, a post or an email can never lead to sending or spending.
 
-**Hands work to:** Cami. **Gets work from:** you by text, and Cami, after Karen's gate has passed the instruction.
+**Hands work to:** Edith, Klaus, Cami and the scripts, over the task bus. **Gets work from:** you.
 
 ### Also here
 
