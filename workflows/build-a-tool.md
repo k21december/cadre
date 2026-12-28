@@ -1,6 +1,6 @@
 # Build a small tool
 
-1. **Ask.** Tell Cami "build a unit converter command line tool with tests", or start it yourself (**paid**):
+1. **Ask.** Tell Jarvis "build a unit converter command line tool with tests", or start it yourself (**paid**):
 
    ```
    python3 edith/pipeline.py create unit-converter "A Python CLI that converts Celsius to Fahrenheit, with tests"

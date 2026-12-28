@@ -12,3 +12,4 @@ secrets.env
 /projects/
 /.claude/
 edith/services.conf
+/.cadre/

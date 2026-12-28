@@ -131,7 +131,7 @@ def check_file(path: Path, derived: list[tuple[float, frozenset[str]]]) -> list[
         if not found:
             continue
         links = sorted({re.sub(r"^(\.\./|klaus/)", "", m) for m in LINK.findall(line)})
-        # Another folder's results (cami/results/...) sit next to this one.
+        # Another folder's results (<folder>/results/...) sit next to this one.
         links = [lk if lk.startswith("results/") else f"../{lk}" for lk in links]
         missing = [lk for lk in links if not (ROOT / lk).exists()]
         if not links:
