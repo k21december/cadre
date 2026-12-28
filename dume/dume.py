@@ -78,6 +78,7 @@ def ask(prompt: str, system: str = SYSTEM, timeout: int = 300) -> str:
     request = urllib.request.Request(cfg["base"] + "/chat/completions", body, headers)
     with urllib.request.build_opener(NoRedirect).open(request, timeout=timeout) as response:
         data = json.load(response)
+    usage = data.get("usage") if isinstance(data, dict) else None
     try:
         text = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
@@ -85,7 +86,29 @@ def ask(prompt: str, system: str = SYSTEM, timeout: int = 300) -> str:
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     if not text:
         raise ValueError("the model returned an empty answer")
+    trace_call(cfg["model"], usage or {}, text)
     return text
+
+
+def trace_call(model: str, usage: dict, text: str) -> None:
+    """Record this call's tokens on the bus task's trace. Tracing never fails the task."""
+    try:
+        root = str(Path(__file__).resolve().parent.parent)
+        if root not in sys.path:
+            sys.path.append(root)
+        from telemetry.otel import Tracer, estimate_cost_usd
+
+        prompt = int(usage.get("prompt_tokens") or 0)
+        completion = int(usage.get("completion_tokens") or 0)
+        tracer = Tracer(trace_id=os.environ.get("CADRE_TRACE_ID"), service_name="cadre-dume",
+                        parent_span_id=os.environ.get("CADRE_PARENT_SPAN"))
+        with tracer.span("llm.call", {
+                "llm.provider": "dume", "llm.model": model, "llm.prompt_tokens": prompt,
+                "llm.completion_tokens": completion, "llm.response_preview": text[:200],
+                "llm.cost_usd": estimate_cost_usd(model, prompt, completion)}):
+            pass
+    except Exception as exc:
+        print(f"DumE: trace not written: {type(exc).__name__}", file=sys.stderr)
 
 
 def offline(prompt: str) -> str:

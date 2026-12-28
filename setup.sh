@@ -264,6 +264,7 @@ check("plugins", "list")
 check("trace", "stats")
 check("trace", "replay")
 check("sandbox", "check")
+check("workflows", "run", "applications")
 print("  PASS     Cadre command line: offline tasks, integrations, history and isolation check")
 CLICHECK
 
@@ -272,6 +273,8 @@ cat <<'NEXT'
 Cadre setup is complete.
 
 Next steps:
+  ./cadre                                Workflows you can run today, recent traces
+  ./cadre workflows run pr-review
   ./cadre run "What is 17 * 23?"
   ./cadre chat --provider offline "Triage: the nightly build failed"
   ./cadre chat

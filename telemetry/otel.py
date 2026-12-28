@@ -149,10 +149,12 @@ class Tracer:
         trace_id: str | None = None,
         service_name: str = "cadre",
         enable_otel_sdk: bool = True,
+        parent_span_id: str | None = None,
     ):
         self.trace_file = Path(trace_file) if trace_file else default_trace_path()
         self.trace_id = trace_id or _new_trace_id()
         self.service_name = service_name
+        self.parent_span_id = parent_span_id
         self._stack: list[Span] = []
         self.recorded: list[dict[str, Any]] = []
         self._otel_tracer = self._init_otel_sdk() if enable_otel_sdk else None
@@ -170,7 +172,7 @@ class Tracer:
 
     @contextlib.contextmanager
     def span(self, name: str, attributes: dict[str, Any] | None = None) -> Iterator[Span]:
-        parent = self._stack[-1].span_id if self._stack else None
+        parent = self._stack[-1].span_id if self._stack else self.parent_span_id
         sp = Span(
             name=name,
             trace_id=self.trace_id,
@@ -231,6 +233,9 @@ def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
     tier_counts: dict[str, int] = {}
     karen_decisions: dict[str, int] = {}
     bloat_warnings: list[dict[str, Any]] = []
+    cache_hits = 0
+    tokens_saved = 0
+    bus_tasks = 0
     by_model: dict[str, dict[str, Any]] = {}
 
     for sp in spans:
@@ -240,7 +245,14 @@ def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
         name = sp.get("name", "")
         attrs = sp.get("attributes") or {}
 
-        if name == "router.route":
+        if name == "bus.task":
+            bus_tasks += 1
+
+        if attrs.get("llm.cache_hit"):
+            cache_hits += 1
+            tokens_saved += int(attrs.get("llm.tokens_saved", 0))
+
+        elif name == "router.route":
             tier_key = f"tier_{attrs.get('router.tier', 'unknown')}"
             tier_counts[tier_key] = tier_counts.get(tier_key, 0) + 1
 
@@ -287,6 +299,9 @@ def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
         "span_count": len(spans),
         "llm_calls": llm_calls,
         "tool_calls": tool_calls,
+        "bus_tasks": bus_tasks,
+        "cache_hits": cache_hits,
+        "cache_tokens_saved": tokens_saved,
         "tokens": {
             "prompt": total_prompt,
             "completion": total_completion,

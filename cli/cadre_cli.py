@@ -2,6 +2,8 @@
 """Built-in CLI frontend for Cadre v2 (zero Grok Bot or Claude Code required).
 
 Commands:
+  cadre                        Home: workflows, recent traces, token savings
+  cadre workflows run <name>   Run a student/engineering workflow pack
   cadre chat [prompt]          One-shot or interactive direct-to-model chat
   cadre route <goal>           Show Tier 0/1/2 routing decision + token/cost estimate
   cadre run <goal>             Route and execute via Tier 0 or DirectAgent (or --bus)
@@ -10,6 +12,7 @@ Commands:
   cadre deny <task_id>         Deny a held Karen gate on the task bus
   cadre trace stats            Show token/cost attribution and prompt-bloat warnings
   cadre trace replay [id]      Deterministically replay a recorded trace offline for $0
+  cadre trace list|show|diff|export  Inspect, compare and export traces
   cadre sandbox check          Inspect Docker/Podman isolation availability and policy
 """
 from __future__ import annotations
@@ -28,11 +31,14 @@ if str(ROOT) not in sys.path:
 
 from jarvis.bus import Bus
 from jarvis.router import TIER_0_DETERMINISTIC, execute_tier0, route
+from runtime.cache import ResponseCache
 from runtime.direct_agent import DirectAgent, default_tools
+from runtime.packs import PACKS, run_pack
 from runtime.plugins import PluginRegistry, detect_local_mcp_configs, select_tools_for_task
 from runtime.providers import OpenAICompatibleProvider, provider_from_env
 from sandbox.runner import SandboxRunner
 from telemetry.otel import Tracer, analyze_traces, default_trace_path, load_spans
+from telemetry.inspect import diff_traces, find_trace, group_traces, to_otlp, tree_lines
 from telemetry.replay import replay_trace
 
 
@@ -141,6 +147,7 @@ def _execute_goal(
             tools=default_tools(workspace or ROOT),
             max_budget_usd=max_budget_usd,
             tracer=tracer,
+            cache=None if os.environ.get("CADRE_NO_CACHE") else ResponseCache(tracer.trace_file.parent / "cache"),
         )
         res = agent.run(goal, origin=origin)
         return {
@@ -301,7 +308,42 @@ def _cmd_trace(args: argparse.Namespace) -> int:
                     print(f"  - trace {w['trace_id'][:8]} ({w['model']}): {w['prompt_tokens']} prompt / {w['completion_tokens']} completion (ratio {w['prompt_to_completion_ratio']}x)")
         return 0
 
+    if args.trace_cmd == "list":
+        traces = list(group_traces(load_spans(tpath)).items())[-args.limit:]
+        rows = [{"trace_id": tid, "spans": len(sp), "root": sp[0]["name"],
+                 "tokens": analyze_traces(sp)["tokens"]["total"]} for tid, sp in traces]
+        if args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                print(f"{r['trace_id'][:12]}  {r['root']:<18} {r['spans']:>3} spans  {r['tokens']:>7} tokens")
+            if not rows:
+                print("No traces yet. Try: ./cadre workflows run applications")
+        return 0
+
+    if args.trace_cmd == "show":
+        spans = find_trace(load_spans(tpath), args.trace_id)
+        print(json.dumps(spans, indent=2) if args.json else "\n".join(tree_lines(spans)))
+        return 0
+
+    if args.trace_cmd == "diff":
+        spans = load_spans(tpath)
+        lines = diff_traces(find_trace(spans, args.a), find_trace(spans, args.b))
+        print(json.dumps(lines) if args.json else "\n".join(lines) or "No differences in steps, decisions or tokens.")
+        return 0
+
+    if args.trace_cmd == "export":
+        spans = load_spans(tpath)
+        body = json.dumps(to_otlp(find_trace(spans, args.trace_id) if args.trace_id else spans))
+        if args.out:
+            Path(args.out).write_text(body, encoding="utf-8")
+        else:
+            print(body)
+        return 0
+
     if args.trace_cmd == "replay":
+        if args.trace_id:
+            args.trace_id = find_trace(load_spans(tpath), args.trace_id)[0]["trace_id"]
         report = replay_trace(trace_file=tpath, trace_id=args.trace_id)
         if args.json:
             print(json.dumps(report.to_dict(), indent=2))
@@ -355,6 +397,57 @@ def _cmd_plugins(args: argparse.Namespace) -> int:
     return 2
 
 
+def _cmd_workflows(args: argparse.Namespace) -> int:
+    if args.wf_cmd == "list":
+        rows = [{"name": p.name, "summary": p.summary, "uses_model": bool(p.model_tier)} for p in PACKS.values()]
+        if args.json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for p in PACKS.values():
+                print(f"  {p.name:<14} {p.summary}")
+        return 0
+    tracer = Tracer(trace_file=Path(args.trace_file) if args.trace_file else None)
+    res = run_pack(args.name, args.input, tracer=tracer,
+                   provider_factory=lambda tier: _cli_provider(args.provider, args.model, tier))
+    if args.json:
+        print(json.dumps(res, indent=2))
+        return 0
+    if res["sample"]:
+        print("(sample data; use --input to run on your own)\n")
+    print(res["report"])
+    if res["model_output"]:
+        print(f"\nModel:\n{res['model_output']}")
+    if res["note"]:
+        print(f"\n{res['note']}")
+    for v in res["karen"]:
+        print(f"Karen: {v['decision'].upper()} {v['kind']} to {v['to']}: {v['why']}")
+    print(f"\nModel tokens: {res['tokens']} (${res['cost_usd']:.4f}). Whole input is about "
+          f"{res['input_tokens_estimate']} tokens; about {res['tokens_saved_estimate']} not sent (estimate).")
+    print(f"Trace: ./cadre trace show {res['trace_id'][:12]}")
+    return 0
+
+
+def _cmd_home(args: argparse.Namespace) -> int:
+    spans = load_spans(Path(args.trace_file) if args.trace_file else default_trace_path())
+    print("Cadre\n\nRun one now (sample data, no API key):")
+    for p in PACKS.values():
+        print(f"  ./cadre workflows run {p.name:<14} {p.summary}")
+    if not spans:
+        print("\nNo runs yet. Each run records a trace you can inspect, diff and replay offline.")
+        return 0
+    stats = analyze_traces(spans)
+    saved = sum(int((s.get("attributes") or {}).get("workflow.tokens_saved_estimate", 0)) for s in spans)
+    print(f"\nSo far: {stats['trace_count']} runs, {stats['tokens']['total']} model tokens, "
+          f"${stats['total_cost_usd']:.4f}, about {saved + stats['cache_tokens_saved']} tokens not sent (estimate)")
+    print("Recent runs:")
+    for tid, rows in list(group_traces(spans).items())[-5:]:
+        attrs = rows[0].get("attributes") or {}
+        label = attrs.get("workflow.name") or attrs.get("bus.task_id") or ""
+        print(f"  {tid[:12]}  {rows[0]['name']} {label}")
+    print("\n  ./cadre trace show     ./cadre trace replay     ./cadre --help")
+    return 0
+
+
 def _cmd_sandbox(args: argparse.Namespace) -> int:
     runner = SandboxRunner(auto_detect=True)
     info = runner.status()
@@ -390,7 +483,7 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
     parser.add_argument("--bus-dir", help="Use a different directory for the task queue")
     parser.add_argument("--trace-file", help="Use a different file for recording task history")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
 
     p_chat = sub.add_parser("chat", help="Ask a question or start an interactive conversation")
     p_chat.add_argument("prompt", nargs="*", help="Question or request (omit for an interactive conversation)")
@@ -434,6 +527,30 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
     p_trp.add_argument("trace_id", nargs="?", help="Trace ID to replay (defaults to latest)")
     p_trp.add_argument("--file", help="Path to traces.jsonl")
 
+    p_tl = tr_sub.add_parser("list", help="List recorded runs")
+    p_tl.add_argument("--limit", type=int, default=20)
+    p_tl.add_argument("--file", help="Path to traces.jsonl")
+    p_tsh = tr_sub.add_parser("show", help="Print one run as a span tree")
+    p_tsh.add_argument("trace_id", nargs="?", help="Trace ID or prefix (defaults to latest)")
+    p_tsh.add_argument("--file", help="Path to traces.jsonl")
+    p_td = tr_sub.add_parser("diff", help="Compare two runs' steps, decisions and tokens")
+    p_td.add_argument("a")
+    p_td.add_argument("b")
+    p_td.add_argument("--file", help="Path to traces.jsonl")
+    p_te = tr_sub.add_parser("export", help="Write OTLP/JSON for an OpenTelemetry collector")
+    p_te.add_argument("trace_id", nargs="?")
+    p_te.add_argument("--out", help="Output file (default: print)")
+    p_te.add_argument("--file", help="Path to traces.jsonl")
+
+    p_wf = sub.add_parser("workflows", help="Ready-to-run student and engineering workflows")
+    wf_sub = p_wf.add_subparsers(dest="wf_cmd", required=True)
+    wf_sub.add_parser("list", help="List workflows")
+    p_wfr = wf_sub.add_parser("run", help="Run a workflow (on sample data unless --input is given)")
+    p_wfr.add_argument("name", choices=tuple(PACKS))
+    p_wfr.add_argument("--input", type=Path, help="Your own file (pr-review also takes a repo folder)")
+    p_wfr.add_argument("--provider", help="Provider for the optional model step (offline to skip)")
+    p_wfr.add_argument("--model", help="Model override")
+
     p_pl = sub.add_parser("plugins", help="List and inspect integrations")
     pl_sub = p_pl.add_subparsers(dest="plugins_cmd", required=True)
     p_pl_list = pl_sub.add_parser("list", help="List declared plugins and tool counts")
@@ -457,6 +574,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command is None:
+            return _cmd_home(args)
+        if args.command == "workflows":
+            return _cmd_workflows(args)
         if args.command == "chat":
             return _cmd_chat(args)
         if args.command == "route":

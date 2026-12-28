@@ -51,6 +51,39 @@ Then start a conversation:
 
 You can also save an OpenAI key or a compatible model endpoint during `./setup.sh`; those settings stay in private local files. Environment variables take precedence over saved settings. Hosted providers may charge for usage and receive the content you send them. Add `--provider offline` to any `run` or `chat` command to force offline mode.
 
+## Workflows you can run today
+
+`./cadre` lists them. Each runs on fictional sample data with no API key; add `--input FILE` for your own.
+
+| `./cadre workflows run ...` | Your input | Model used |
+|---|---|---|
+| `applications` | CSV: `company,role,status,applied_on,deadline,next_step` | none |
+| `outreach` | CSV: `name,company,email,hook`. Drafts only, never sends | none |
+| `pr-review` | a repo folder or `.diff` file | optional review |
+| `study` | Markdown notes with `Term: definition` lines | optional questions |
+| `posting-check` | a saved job page (`.html`). Treated as untrusted | none |
+| `digest` | the applications CSV | none |
+
+With a model connected, `pr-review` and `study` send a sliced copy of your file to that provider.
+Lines that look like secrets are removed from diffs first, but the check is pattern-based, not a guarantee.
+"Tokens not sent" is an estimate (about 4 characters per token) against pasting the whole input into a chat.
+
+## Traces
+
+Workflow runs, `./cadre run` and `chat`, and queued tasks write spans to `.cadre/traces.jsonl`
+(local, git-ignored; it contains your prompts and tool output).
+
+```bash
+./cadre trace list                 # recorded runs
+./cadre trace show [id]            # span tree: gate verdicts, router tier, tokens
+./cadre trace diff <id> <id>       # what changed between two runs
+./cadre trace replay [id]          # re-check gates and routing offline, no model calls
+./cadre trace export --out t.json  # OTLP/JSON for an OpenTelemetry collector
+```
+
+Model calls made inside Klaus browser tasks and Edith builds are not in these spans yet.
+An identical model request within 24 hours is answered from a local cache (`CADRE_NO_CACHE=1` turns it off for `run` and `chat`).
+
 ## Everyday commands
 
 | Command | What it does |

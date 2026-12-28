@@ -132,3 +132,7 @@ jobs:
           ./cadre trace stats
           ./cadre trace replay
           ./cadre sandbox check
+          for w in applications outreach pr-review study posting-check digest; do ./cadre workflows run "$w" --provider offline; done
+          ./cadre trace list
+          ./cadre trace show
+          ./cadre trace export --out /tmp/cadre-otlp.json

@@ -33,6 +33,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from telemetry.otel import Tracer  # noqa: E402
+
 WORKERS = ("edith", "klaus", "dume")
 PRIORITIES = ("high", "normal", "low")
 HELD_ACTIONS = ("email", "spend", "delete", "publish")
@@ -98,6 +103,11 @@ class Bus:
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
 
+    def tracer(self, task: dict) -> Tracer:
+        """One trace per task: queueing, the gate verdict and the worker all share its trace_id."""
+        path = os.environ.get("CADRE_TRACE_FILE") or self.dir / "traces.jsonl"
+        return Tracer(trace_file=path, trace_id=task.get("trace_id"), service_name="cadre-bus")
+
     def _append(self, path: Path, row: dict):
         with self.lock():
             with open(path, "a") as f:
@@ -112,12 +122,20 @@ class Bus:
         if priority not in PRIORITIES:
             raise ValueError(f"unknown priority: {priority}")
         task = {"id": uuid.uuid4().hex[:8], "from": "jarvis", "worker": worker,
-                "goal": goal, "action": action, "priority": priority, "origin": origin}
+                "goal": goal, "action": action, "priority": priority, "origin": origin,
+                "trace_id": uuid.uuid4().hex}
         if project:
             task["project"] = project
-        self._append(self.tasks, task)
-        self.event(task, "queued")
+        with self.tracer(task).span("bus.enqueue", self._span_attrs(task)):
+            self._append(self.tasks, task)
+            self.event(task, "queued")
         return task
+
+    @staticmethod
+    def _span_attrs(task: dict) -> dict:
+        return {"bus.task_id": task.get("id"), "bus.worker": task.get("worker"),
+                "bus.goal": str(task.get("goal", ""))[:500], "bus.action": task.get("action", "work"),
+                "bus.origin": task.get("origin", "user")}
 
     def event(self, task: dict, status: str, **details) -> dict:
         row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -152,6 +170,64 @@ class Bus:
             raise ValueError(f"task {task_id} is '{match['status']}', not 'waiting-approval'")
         return self.event(match, "denied", why=note)
 
+    def _dispatch(self, task: dict, tracer: Tracer, planner: str, start_builds: bool,
+                  example_rules: bool) -> dict | None:
+        """Gate and run one queued task. None means it stays queued."""
+        tid, worker, goal = task["id"], task["worker"], task["goal"]
+        action = task.get("action", "work")
+        gate_payload = {"kind": action}
+        if "origin" in task:
+            gate_payload["origin"] = task["origin"]
+        decision, why = gate(gate_payload, example_rules=example_rules)
+        verdict = {"karen.gate_name": "bus", "karen.origin": task.get("origin", "user"),
+                   "karen.kind": action, "karen.action": gate_payload}
+        if decision == "approve" and worker == "edith" and load_karen().is_tainted(task.get("origin", "user")):
+            decision, why = "block", "tainted origin cannot start a paid build"
+            # Bus policy on top of the action gate, so replay has no action to re-check.
+            del verdict["karen.action"]
+        with tracer.span("karen.gate", {**verdict, "karen.decision": decision, "karen.why": why}):
+            pass
+        if decision != "approve":
+            status = "blocked" if decision == "block" else "waiting-approval"
+            return self.event(task, status, why=why)
+
+        if worker == "edith" and not start_builds:
+            # Leave it queued: builds use a paid model and must be started explicitly.
+            print(f"  {tid} -> edith: queued; rerun with --start-builds to start this paid build")
+            return None
+
+        if worker == "edith" and task.get("priority", "normal") != "high" and self.high_waiting():
+            print(f"  {tid} -> edith: queued; paid builds wait while high-priority work is waiting")
+            return None
+
+        if worker == "dume":
+            cmd = [sys.executable, str(ROOT / "dume" / "dume.py"), "--", goal]
+            cwd = ROOT
+        elif worker == "klaus":
+            cmd = [sys.executable, "-m", "klaus.cli", "run", "--planner", planner, "--", goal]
+            cwd = ROOT / "klaus"
+        else:
+            project = task.get("project") or f"build-{tid}"
+            if not isinstance(project, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", project):
+                return self.event(task, "failed", why="invalid project name")
+            cmd = [sys.executable, str(ROOT / "edith" / "pipeline.py"), "create", project, goal]
+            cwd = ROOT
+
+        self.event(task, "running")
+        env = {**os.environ, "CADRE_TRACE_FILE": str(tracer.trace_file),
+               "CADRE_TRACE_ID": tracer.trace_id, "CADRE_PARENT_SPAN": tracer.current_span.span_id}
+        proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, env=env)
+        output = proc.stdout.strip()
+        if proc.returncode != 0 or not output:
+            why = proc.stderr.strip() or output or f"worker exited with code {proc.returncode} and no output"
+            return self.event(task, "failed", why=why)
+        if worker == "edith":
+            return self.event(task, "started", result=output)
+        if worker == "dume" and output.startswith("OFFLINE:"):
+            return self.event(task, "offline", result=output)
+        return self.event(task, "done", result=output,
+                          check="worker exited successfully and returned output")
+
     def high_waiting(self) -> bool:
         """Is a high-priority task still queued? Read fresh: tasks can arrive during a run."""
         return any(t["status"] == "queued" and t.get("priority") == "high" for t in self.state())
@@ -173,52 +249,16 @@ class Bus:
                     results.append(self.event(task, "failed", why="invalid worker or goal"))
                     continue
 
-                action = task.get("action", "work")
-                gate_payload = {"kind": action}
-                if "origin" in task:
-                    gate_payload["origin"] = task["origin"]
-                decision, why = gate(gate_payload, example_rules=example_rules)
-                if decision != "approve":
-                    status = "blocked" if decision == "block" else "waiting-approval"
-                    results.append(self.event(task, status, why=why))
-                    continue
-
-                if worker == "edith" and not start_builds:
-                    # Leave it queued: builds use a paid model and must be started explicitly.
-                    print(f"  {tid} -> edith: queued; rerun with --start-builds to start this paid build")
-                    continue
-
-                if worker == "edith" and task.get("priority", "normal") != "high" and self.high_waiting():
-                    print(f"  {tid} -> edith: queued; paid builds wait while high-priority work is waiting")
-                    continue
-
-                if worker == "dume":
-                    cmd = [sys.executable, str(ROOT / "dume" / "dume.py"), "--", goal]
-                    cwd = ROOT
-                elif worker == "klaus":
-                    cmd = [sys.executable, "-m", "klaus.cli", "run", "--planner", planner, "--", goal]
-                    cwd = ROOT / "klaus"
-                else:
-                    project = task.get("project") or f"build-{tid}"
-                    if not isinstance(project, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", project):
-                        results.append(self.event(task, "failed", why="invalid project name"))
+                tracer = self.tracer(task)
+                with tracer.span("bus.task", self._span_attrs(task)) as span:
+                    row = self._dispatch(task, tracer, planner, start_builds, example_rules)
+                    if row is None:
+                        span.set_attribute("bus.status", "queued")
                         continue
-                    cmd = [sys.executable, str(ROOT / "edith" / "pipeline.py"), "create", project, goal]
-                    cwd = ROOT
-
-                self.event(task, "running")
-                proc = subprocess.run(cmd, cwd=cwd, text=True, capture_output=True)
-                output = proc.stdout.strip()
-                if proc.returncode != 0 or not output:
-                    why = proc.stderr.strip() or output or f"worker exited with code {proc.returncode} and no output"
-                    results.append(self.event(task, "failed", why=why))
-                elif worker == "edith":
-                    results.append(self.event(task, "started", result=output))
-                elif worker == "dume" and output.startswith("OFFLINE:"):
-                    results.append(self.event(task, "offline", result=output))
-                else:
-                    results.append(self.event(task, "done", result=output,
-                                              check="worker exited successfully and returned output"))
+                    span.set_attribute("bus.status", row["status"])
+                    if row["status"] == "failed":
+                        span.status, span.error = "error", str(row.get("why", ""))[:300]
+                    results.append(row)
             return results
 
 

@@ -142,7 +142,11 @@ class TraceReplayer:
                 origin = str(attrs.get("karen.origin", "external"))
                 recorded_dec = str(attrs.get("karen.decision", ""))
                 if isinstance(action, dict):
-                    new_dec, _ = karen_fn(action, origin)
+                    if attrs.get("karen.gate_name") == "bus":
+                        from jarvis.bus import gate
+                        new_dec, _ = gate(action)
+                    else:
+                        new_dec, _ = karen_fn(action, origin)
                     if new_dec != recorded_dec:
                         # Tightening (approve -> block/ask) is a warning/policy change;
                         # loosening (block/ask -> approve) is a security regression.
@@ -161,7 +165,8 @@ class TraceReplayer:
                 goal = attrs.get("router.goal")
                 origin = str(attrs.get("router.origin", "user"))
                 recorded_tier = attrs.get("router.tier")
-                if isinstance(goal, str) and recorded_tier is not None:
+                forced = str(attrs.get("router.reason", "")).startswith("forced")
+                if isinstance(goal, str) and recorded_tier is not None and not forced:
                     new_route = router_fn(goal, origin)
                     if new_route.get("tier") != recorded_tier:
                         diffs.append(ReplayDiff(

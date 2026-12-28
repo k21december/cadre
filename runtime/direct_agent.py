@@ -16,6 +16,8 @@ from typing import Any, Callable
 
 from karen.karen_gate import decide_v2, is_tainted
 from telemetry.otel import Tracer
+from .cache import ResponseCache, fingerprint
+from .context import compact_messages
 from .plugins import PluginRegistry, select_tools_for_task
 from .providers import Provider, provider_from_env
 
@@ -204,6 +206,7 @@ class DirectAgent:
         tracer: Tracer | None = None,
         plugin_registry: PluginRegistry | None = None,
         max_lazy_tools: int = 3,
+        cache: ResponseCache | None = None,
     ):
         self.provider = provider or provider_from_env()
         self.tools = tools or default_tools()
@@ -213,6 +216,7 @@ class DirectAgent:
         self.tracer = tracer
         self.plugin_registry = plugin_registry
         self.max_lazy_tools = max_lazy_tools
+        self.cache = cache
 
     def run(self, goal: str, origin: str = "user") -> AgentResult:
         tracer = self.tracer or Tracer()
@@ -274,7 +278,25 @@ class DirectAgent:
                         "llm.step": step,
                     },
                 ) as llm_span:
-                    resp = self.provider.chat(messages, tools=tool_schemas or None)
+                    sent = compact_messages(messages)
+                    key = fingerprint(self.provider.name, self.provider.model, sent, tool_schemas)
+                    hit = self.cache.get(key) if self.cache else None
+                    if hit:
+                        llm_span.set_attributes({
+                            "llm.cache_hit": True,
+                            "llm.tokens_saved": hit.get("total_tokens", 0),
+                            "llm.response_preview": str(hit.get("content", ""))[:200],
+                        })
+                        run_span.set_attribute("agent.status", "done")
+                        return AgentResult(
+                            status="done", output=str(hit.get("content", "")), steps=step,
+                            total_tokens=total_tokens, total_cost_usd=round(total_cost, 6),
+                            trace_id=tracer.trace_id, origin=origin, tainted=tainted,
+                            tool_history=tool_history,
+                        )
+                    resp = self.provider.chat(sent, tools=tool_schemas or None)
+                    if self.cache and resp.content and not resp.tool_calls:
+                        self.cache.put(key, resp.content, resp.usage.total_tokens)
                     total_tokens += resp.usage.total_tokens
                     total_cost += resp.cost_usd
                     llm_span.set_attributes({
