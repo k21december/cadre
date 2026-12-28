@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import json
 import operator
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +21,7 @@ from .cache import ResponseCache, fingerprint
 from .context import compact_messages
 from .plugins import PluginRegistry, select_tools_for_task
 from .providers import Provider, provider_from_env
+from .tokenomics import cap_tokens, compact_output, est_tokens, slice_text
 
 COMPACT_SYSTEM_PROMPT = (
     "You are a focused Cadre v2 worker. Answer directly and concisely. "
@@ -122,7 +124,11 @@ def default_tools(workspace: Path | str | None = None) -> ToolRegistry:
         if not p.is_file():
             return f"error: file not found: {args.get('path')}"
         text = p.read_text(encoding="utf-8", errors="replace")
-        return text[:4000]
+        text = slice_text(text, start=int(args.get("start_line") or 0) or None,
+                          end=int(args.get("end_line") or 0) or None,
+                          symbol=str(args.get("symbol") or "") or None,
+                          pattern=str(args.get("pattern") or "") or None)
+        return cap_tokens(text, 1000)
 
     def _list_files(args: dict[str, Any]) -> str:
         sub = str(args.get("path", ".") or ".")
@@ -150,8 +156,10 @@ def default_tools(workspace: Path | str | None = None) -> ToolRegistry:
     return ToolRegistry([
         Tool(
             name="read_file",
-            description="Read a UTF-8 file inside the workspace (first 4000 chars).",
-            parameters={"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+            description="Read a workspace file, or only some lines, one symbol, or regex matches.",
+            parameters={"type": "object", "properties": {
+                "path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"},
+                "symbol": {"type": "string"}, "pattern": {"type": "string"}}, "required": ["path"]},
             handler=_read_file,
             action_kind="read",
         ),
@@ -191,6 +199,32 @@ class AgentResult:
     tainted: bool
     pending_action: dict[str, Any] | None = None
     tool_history: list[dict[str, Any]] = field(default_factory=list)
+    finish_reason: str = "stop"
+
+
+_CORE_HINTS = {
+    "read_file": r"\b(read|file|code|function|class|explain|review|fix|bug)\b|\w\.\w{1,4}\b",
+    "list_files": r"\b(list|files|folder|director|project|repo)",
+    "math_eval": r"\b(calculat|sum|total|multiply|divide|percent|average)|\d\s*[-+*/]\s*\d",
+    "git_status": r"\b(git|uncommitted|changes|diff|commit)",
+}
+
+
+def match_tools(goal: str, schemas: list[dict[str, Any]], limit: int = 3) -> list[dict[str, Any]]:
+    """Pick 1..limit schemas for this task, in a stable order so the prompt prefix can be cached."""
+    words = set(re.findall(r"[a-z]{3,}", goal.lower()))
+
+    def score(s: dict[str, Any]) -> int:
+        hint = _CORE_HINTS.get(s["name"])
+        if hint:
+            return 3 * len(re.findall(hint, goal, re.I))
+        text = f"{s['name'].replace('_', ' ')} {s.get('description', '')}".lower()
+        return len(words & set(re.findall(r"[a-z]{3,}", text)))
+
+    ranked = sorted((s for s in schemas if score(s) > 0), key=lambda s: (-score(s), s["name"]))[:limit]
+    if not ranked:
+        ranked = [s for s in schemas if s["name"] in ("read_file", "list_files")] or schemas[:1]
+    return sorted(ranked, key=lambda s: s["name"])
 
 
 class DirectAgent:
@@ -207,6 +241,8 @@ class DirectAgent:
         plugin_registry: PluginRegistry | None = None,
         max_lazy_tools: int = 3,
         cache: ResponseCache | None = None,
+        max_task_tokens: int = 12000,
+        max_tool_output_tokens: int = 1000,
     ):
         self.provider = provider or provider_from_env()
         self.tools = tools or default_tools()
@@ -217,6 +253,8 @@ class DirectAgent:
         self.plugin_registry = plugin_registry
         self.max_lazy_tools = max_lazy_tools
         self.cache = cache
+        self.max_task_tokens = max_task_tokens
+        self.max_tool_output_tokens = max_tool_output_tokens
 
     def run(self, goal: str, origin: str = "user") -> AgentResult:
         tracer = self.tracer or Tracer()
@@ -238,13 +276,15 @@ class DirectAgent:
             tools_loaded = selection.loaded_tools
             schema_tokens_saved = selection.schema_tokens_saved
         else:
-            tool_schemas = base_schemas
+            tool_schemas = (match_tools(goal.split("\n--- ")[0], base_schemas, self.max_lazy_tools)
+                            if len(base_schemas) > self.max_lazy_tools else base_schemas)
             tools_total = len(base_schemas)
-            tools_loaded = len(base_schemas)
-            schema_tokens_saved = 0
+            tools_loaded = len(tool_schemas)
+            schema_tokens_saved = est_tokens(base_schemas) - est_tokens(tool_schemas)
         total_tokens = 0
         total_cost = 0.0
         tool_history: list[dict[str, Any]] = []
+        seen_outputs: dict[str, str] = {}
 
         with tracer.span(
             "agent.run",
@@ -270,6 +310,25 @@ class DirectAgent:
                         tool_history=tool_history,
                     )
 
+                sent_messages = compact_messages(messages)
+                prompt_estimate = sum(
+                    est_tokens(m.get("content")) + est_tokens(m.get("tool_calls")) for m in sent_messages
+                ) + est_tokens(tool_schemas)
+                room = self.max_task_tokens - total_tokens - prompt_estimate
+                if room < 64:
+                    run_span.set_attribute("agent.status", "budget-exceeded")
+                    return AgentResult(
+                        status="budget-exceeded",
+                        output=f"Stopped: task would pass its cap of {self.max_task_tokens} tokens",
+                        steps=step - 1,
+                        total_tokens=total_tokens,
+                        total_cost_usd=round(total_cost, 6),
+                        trace_id=tracer.trace_id,
+                        origin=origin,
+                        tainted=tainted,
+                        tool_history=tool_history,
+                    )
+
                 with tracer.span(
                     "llm.call",
                     {
@@ -278,8 +337,7 @@ class DirectAgent:
                         "llm.step": step,
                     },
                 ) as llm_span:
-                    sent = compact_messages(messages)
-                    key = fingerprint(self.provider.name, self.provider.model, sent, tool_schemas)
+                    key = fingerprint(self.provider.name, self.provider.model, sent_messages, tool_schemas)
                     hit = self.cache.get(key) if self.cache else None
                     if hit:
                         llm_span.set_attributes({
@@ -294,8 +352,10 @@ class DirectAgent:
                             trace_id=tracer.trace_id, origin=origin, tainted=tainted,
                             tool_history=tool_history,
                         )
-                    resp = self.provider.chat(sent, tools=tool_schemas or None)
-                    if self.cache and resp.content and not resp.tool_calls:
+                    resp = self.provider.chat(sent_messages, tools=tool_schemas or None,
+                                              max_tokens=min(1024, room))
+                    # an answer cut off by the token cap is not worth replaying
+                    if self.cache and resp.content and not resp.tool_calls and resp.finish_reason != "length":
                         self.cache.put(key, resp.content, resp.usage.total_tokens)
                     total_tokens += resp.usage.total_tokens
                     total_cost += resp.cost_usd
@@ -316,6 +376,7 @@ class DirectAgent:
                     return AgentResult(
                         status="done",
                         output=resp.content,
+                        finish_reason=resp.finish_reason,
                         steps=step,
                         total_tokens=total_tokens,
                         total_cost_usd=round(total_cost, 6),
@@ -405,7 +466,12 @@ class DirectAgent:
                         tool_span.set_attribute("tool.output_preview", out_str[:300])
 
                     tool_history.append({"tool": tool.name, "args": tc.arguments, "status": "ok", "output": out_str})
-                    messages.append({"role": "tool", "tool_call_id": tc.id, "content": out_str})
+                    sent = compact_output(out_str, self.max_tool_output_tokens)
+                    if sent in seen_outputs and est_tokens(sent) > 40:
+                        sent = f"[unchanged: identical to the result of call {seen_outputs[sent]}]"
+                    else:
+                        seen_outputs[sent] = tc.id
+                    messages.append({"role": "tool", "tool_call_id": tc.id, "content": sent})
 
             run_span.set_attribute("agent.status", "max-steps")
             return AgentResult(

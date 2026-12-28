@@ -32,15 +32,18 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from cli.console import run_console
 from jarvis.bus import Bus
-from jarvis.router import TIER_0_DETERMINISTIC, execute_tier0, route
+from jarvis.router import TIER_0_DETERMINISTIC, route
 from karen.karen_gate import is_tainted
-from runtime.cache import ResponseCache
-from runtime.direct_agent import DirectAgent, default_tools
 from runtime import learned
+from runtime.bench import format_report, run_benchmark
+from runtime.direct_agent import default_tools
 from runtime.packs import PACKS, run_pack
+from runtime.pipeline import run_task
+from runtime.tokenomics import run_cached_script
 from runtime.plugins import PluginRegistry, detect_local_mcp_configs, select_tools_for_task
-from runtime.providers import OpenAICompatibleProvider, provider_from_env
+from runtime.providers import ClaudeCodeProvider, OpenAICompatibleProvider, detect_backends, provider_from_env
 from sandbox.runner import SandboxRunner
 from telemetry.otel import Tracer, analyze_traces, default_trace_path, load_spans
 from telemetry.inspect import diff_traces, find_trace, group_traces, to_otlp, tree_lines
@@ -129,45 +132,74 @@ def _execute_goal(
     max_budget_usd: float = 0.50,
     trace_file: Path | None = None,
     workspace: Path | None = None,
+    use_cache: bool = True,
+    max_task_tokens: int = 12000,
 ) -> dict:
     tracer = Tracer(trace_file=trace_file)
     with tracer.span("frontend.cli", {"cli.origin": origin}):
-        decision = route(goal, origin=origin, force_tier=force_tier, tracer=tracer)
-        if decision.tier == TIER_0_DETERMINISTIC and decision.handler:
-            out = execute_tier0(decision, goal, workdir=workspace or ROOT, tracer=tracer)
-            return {
-                "status": "done",
-                "tier": 0,
-                "worker": "deterministic",
-                "reason": decision.reason,
-                "output": out,
-                "tokens": 0,
-                "cost_usd": 0.0,
-                "trace_id": tracer.trace_id,
-            }
+        decision = route(goal, origin=origin, force_tier=force_tier)
+        provider = escalation = None
+        if not (decision.tier == TIER_0_DETERMINISTIC and decision.handler):
+            provider, escalation = _backends(provider_name, model, decision.tier)
+        return run_task(goal, provider=provider, escalation=escalation, origin=origin, force_tier=force_tier,
+                        workspace=workspace or ROOT, tracer=tracer,
+                         use_cache=use_cache and not os.environ.get("CADRE_NO_CACHE"),
+                        max_budget_usd=max_budget_usd, max_task_tokens=max_task_tokens)
 
-        provider = _cli_provider(provider_name, model, decision.tier)
-        agent = DirectAgent(
-            provider=provider,
-            tools=default_tools(workspace or ROOT),
-            max_budget_usd=max_budget_usd,
-            tracer=tracer,
-            cache=None if os.environ.get("CADRE_NO_CACHE") else ResponseCache(tracer.trace_file.parent / "cache"),
-        )
-        res = agent.run(goal, origin=origin)
-        return {
-            "status": res.status,
-            "tier": decision.tier,
-            "worker": decision.worker,
-            "provider": provider.name,
-            "model": provider.model,
-            "reason": decision.reason,
-            "output": res.output,
-            "tokens": res.total_tokens,
-            "cost_usd": res.total_cost_usd,
-            "trace_id": res.trace_id,
-            "pending_action": res.pending_action,
-        }
+
+def _backends(provider_name: str | None, model: str | None, tier: int, found: dict | None = None):
+    """(model that answers first, model to escalate to or None)."""
+    choice = (provider_name or os.environ.get("CADRE_PROVIDER") or "auto").lower()
+    if choice in ("claude", "claude-code"):
+        return ClaudeCodeProvider(model or ("sonnet" if tier >= 2 else "haiku")), None
+    primary = _cli_provider(provider_name, model, tier)
+    if choice != "auto":
+        return primary, None
+    offline = primary.name == "offline"
+    found = found or detect_backends(probe_local=offline)
+    if offline and found["cheap"]:
+        primary, offline = found["cheap"], False
+    claude = ClaudeCodeProvider("sonnet") if found["claude"] else None
+    if claude and tier >= 2:
+        return claude, None
+    if claude and offline:
+        return ClaudeCodeProvider("haiku"), claude
+    if claude:
+        return primary, claude
+    if primary.name != "anthropic" and os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        return primary, provider_from_env("anthropic", tier=2)
+    return primary, None
+
+
+def _cmd_console(args: argparse.Namespace) -> int:
+    bus = Bus(Path(args.bus_dir) if args.bus_dir else None)
+    offline = os.environ.get("CADRE_PROVIDER", "").lower() == "offline"
+    found = {"cheap": None, "claude": False} if offline else detect_backends()
+    if not offline and found["cheap"] is None:
+        saved = _cli_provider(None, None, 1)
+        found["cheap"] = None if saved.name == "offline" else saved
+
+    def execute(goal: str) -> dict:
+        trace = Path(args.trace_file) if args.trace_file else None
+        return _execute_goal(goal, trace_file=trace)
+
+    return run_console(bus, execute, found)
+
+
+def _cmd_script(args: argparse.Namespace) -> int:
+    command = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+    if not command:
+        raise ValueError("give a command to run, for example: ./cadre script --input data.csv -- python3 report.py")
+    res = run_cached_script(command, args.input, cwd=Path.cwd())
+    print(res["output"])
+    print(f"[{'cache hit' if res['cache_hit'] else 'ran'} | 0 model tokens | exit {res['exit_code']}]", file=sys.stderr)
+    return res["exit_code"]
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    report = run_benchmark()
+    print(json.dumps(report, indent=2) if args.json else format_report(report))
+    return 0
 
 
 def _cmd_chat(args: argparse.Namespace) -> int:
@@ -248,12 +280,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
         model=args.model,
         force_tier=args.tier,
         max_budget_usd=args.budget,
+        use_cache=not args.no_cache,
+        max_task_tokens=args.max_tokens,
         trace_file=Path(args.trace_file) if args.trace_file else None,
     )
     if args.json:
         print(json.dumps(res, indent=2))
     else:
-        print(f"[{res['status']}] tier={res['tier']} worker={res['worker']} tokens={res['tokens']} cost=${res['cost_usd']:.4f} trace={res['trace_id'][:8]}")
+        print(f"[{res['status']}] tier={res['tier']} worker={res['worker']} tokens={res['tokens']} saved=~{res['tokens_saved']} cost=${res['cost_usd']:.4f} trace={res['trace_id'][:8]}")
         print(res["output"])
     return 0 if res["status"] == "done" else 1
 
@@ -309,6 +343,8 @@ def _cmd_trace(args: argparse.Namespace) -> int:
             print(json.dumps(stats, indent=2))
         else:
             print(f"Traces: {stats['trace_count']} | Spans: {stats['span_count']} | LLM calls: {stats['llm_calls']} | Tools: {stats['tool_calls']}")
+            sv = stats["savings"]
+            print(f"Tasks: {sv['tasks']} | used {sv['tokens_used']} tok | saved ~{sv['tokens_saved']} tok | cache hits {sv['cache_hits']} | escalations {sv['escalations']}")
             tok = stats["tokens"]
             print(f"Tokens: {tok['total']} total ({tok['prompt']} prompt, {tok['completion']} completion, {tok['cached']} cached, {tok['cache_hit_rate']*100:.1f}% hit)")
             print(f"Cost: ${stats['total_cost_usd']:.6f} | Tiers: {stats['tier_counts']} | Karen: {stats['karen_decisions']}")
@@ -590,7 +626,7 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
 
     p_chat = sub.add_parser("chat", help="Ask a question or start an interactive conversation")
     p_chat.add_argument("prompt", nargs="*", help="Question or request (omit for an interactive conversation)")
-    p_chat.add_argument("--provider", help="Provider: auto|nvidia|openai|anthropic|openrouter|ollama|offline")
+    p_chat.add_argument("--provider", help="Provider: auto|claude|nvidia|openai|anthropic|openrouter|ollama|offline")
     p_chat.add_argument("--model", help="Override model name")
     p_chat.add_argument("--origin", default="user", help="Where the request came from: user, web, email, or external (default: user)")
     p_chat.add_argument("--tier", type=int, choices=(0, 1, 2), help="Force routing tier")
@@ -608,9 +644,17 @@ Run ./cadre <command> --help for command options. Guide: MANUAL.md""",
     p_run.add_argument("--origin", default="user")
     p_run.add_argument("--tier", type=int, choices=(0, 1, 2))
     p_run.add_argument("--budget", type=float, default=0.50, help="Stop before another model call once estimated cost reaches this USD amount (default: 0.50)")
+    p_run.add_argument("--no-cache", action="store_true", help="Ask the model even if this exact task is cached")
+    p_run.add_argument("--max-tokens", type=int, default=12000, help="Hard token cap for this task (default: 12000)")
     p_run.add_argument("--bus", action="store_true", help="Add the task to the queue instead of running it now")
     p_run.add_argument("--action", default="work", choices=("work", "email", "spend", "delete", "publish"))
     p_run.add_argument("--priority", default="normal", choices=("high", "normal", "low"))
+
+    sub.add_parser("console", help="Interactive Task Bus Console (also what a bare ./cadre opens)")
+    p_sc = sub.add_parser("script", help="Run a script once; replay its output while its inputs are unchanged")
+    p_sc.add_argument("--input", action="append", default=[], help="File or directory the script reads (repeatable)")
+    p_sc.add_argument("argv", nargs=argparse.REMAINDER, help="-- command and arguments")
+    sub.add_parser("bench", help="Offline token benchmark against a naive client")
 
     sub.add_parser("status", help="Show queued tasks, pending approvals, isolation, and usage")
 
@@ -710,7 +754,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(_as_ask(parser, argv))
     try:
         if args.command is None:
-            return _cmd_home(args)
+            _cmd_home(args)
+            print()
+            return _cmd_console(args)
+        if args.command == "console":
+            return _cmd_console(args)
+        if args.command == "script":
+            return _cmd_script(args)
+        if args.command == "bench":
+            return _cmd_bench(args)
         if args.command == "learn":
             return _cmd_learn(args)
         if args.command == "ask":

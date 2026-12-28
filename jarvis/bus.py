@@ -43,6 +43,21 @@ PRIORITIES = ("high", "normal", "low")
 HELD_ACTIONS = ("email", "spend", "delete", "publish")
 
 
+def _token_lib() -> dict:
+    """Imported on first use, so `add` and `list` stay dependency free."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from jarvis.router import execute_tier0, route
+    from karen.verifier import verify_output
+    from runtime.direct_agent import COMPACT_SYSTEM_PROMPT, default_tools
+    from runtime.providers import ClaudeCodeProvider
+    from runtime.tokenomics import Cache, est_tokens, fingerprint, is_volatile, naive_tokens
+    return {"route": route, "execute_tier0": execute_tier0, "verify_output": verify_output,
+            "system": COMPACT_SYSTEM_PROMPT, "default_tools": default_tools, "Claude": ClaudeCodeProvider,
+            "Cache": Cache, "est_tokens": est_tokens, "fingerprint": fingerprint,
+            "is_volatile": is_volatile, "naive_tokens": naive_tokens}
+
+
 def load_karen():
     spec = importlib.util.spec_from_file_location("cadre_karen_gate", ROOT / "karen" / "karen_gate.py")
     module = importlib.util.module_from_spec(spec)
@@ -201,6 +216,9 @@ class Bus:
             return None
 
         if worker == "dume":
+            cheap = self.without_model(task, goal, tracer)
+            if cheap:
+                return cheap
             cmd = [sys.executable, str(ROOT / "dume" / "dume.py"), "--", goal]
             cwd = ROOT
         elif worker == "klaus":
@@ -224,13 +242,64 @@ class Bus:
         if worker == "edith":
             return self.event(task, "started", result=output)
         if worker == "dume" and output.startswith("OFFLINE:"):
-            return self.event(task, "offline", result=output)
+            return self.event(task, "offline", result=output, tokens_used=0, tier=1)
+        if worker == "dume":
+            return self.finish_dume(task, goal, output, may_pay=start_builds)
         return self.event(task, "done", result=output,
                           check="worker exited successfully and returned output")
 
     def high_waiting(self) -> bool:
         """Is a high-priority task still queued? Read fresh: tasks can arrive during a run."""
         return any(t["status"] == "queued" and t.get("priority") == "high" for t in self.state())
+
+    def without_model(self, task: dict, goal: str, tracer: Tracer | None = None) -> dict | None:
+        """Finish a DumE task with a script or an unchanged cached answer: 0 model tokens."""
+        lib = _token_lib()
+        decision = lib["route"](goal, origin=task.get("origin", "user"), tracer=tracer)
+        if decision.tier == 0 and decision.handler:
+            try:
+                out = lib["execute_tier0"](decision, goal, workdir=ROOT, tracer=tracer)
+            except (OSError, ValueError, SyntaxError, ZeroDivisionError, OverflowError):
+                return None
+            hit = False
+        else:
+            entry = lib["Cache"](self.dir / "cache").get(self._cache_key(goal))
+            if not entry or lib["is_volatile"](goal):
+                return None
+            out, hit = entry["output"], True
+        return self.event(task, "done", result=out, tier=0, tokens_used=0, tokens_saved=self._baseline(goal, out),
+                          cache_hit=hit, check="unchanged cached result" if hit else "deterministic script")
+
+    def finish_dume(self, task: dict, goal: str, output: str, may_pay: bool) -> dict:
+        """Verify DumE's answer; go to Claude only if it fails and paid work was allowed."""
+        lib = _token_lib()
+        used = lib["est_tokens"](lib["system"]) + lib["est_tokens"](goal) + lib["est_tokens"](output)
+        passed, why = lib["verify_output"](goal, output)
+        tier, escalated = 1, False
+        if not passed and may_pay and lib["Claude"].signed_in():
+            try:
+                reply = lib["Claude"]("sonnet").chat([{"role": "system", "content": lib["system"]},
+                                                      {"role": "user", "content": goal}])
+                output, used, tier, escalated = reply.content, used + reply.usage.total_tokens, 2, True
+                passed, why = lib["verify_output"](goal, output)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                why = f"{why}; escalation failed: {exc}"
+        if passed and not escalated and not lib["is_volatile"](goal):
+            lib["Cache"](self.dir / "cache").put(self._cache_key(goal), output)
+        saved = max(0, self._baseline(goal, output) - used)
+        return self.event(task, "done" if passed else "unverified", result=output, tier=tier, tokens_used=used,
+                          tokens_saved=saved, cache_hit=False, escalated=escalated, check=why)
+
+    @staticmethod
+    def _cache_key(goal: str) -> str:
+        env = [os.environ.get(k, "") for k in ("DUME_BASE_URL", "DUME_MODEL")]
+        saved = ROOT / "dume" / ".env"
+        return _token_lib()["Cache"].key("bus-dume", goal, env, _token_lib()["fingerprint"](saved))
+
+    @staticmethod
+    def _baseline(goal: str, output: str) -> int:
+        lib = _token_lib()
+        return lib["naive_tokens"](lib["system"], goal, lib["default_tools"](ROOT).schemas(), [], output)
 
     def run(self, planner: str = "demo", start_builds: bool = False, example_rules: bool = False) -> list[dict]:
         with self.lock("run.lock"):

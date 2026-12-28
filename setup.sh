@@ -269,11 +269,21 @@ print("  PASS     Cadre command line: offline tasks, integrations, history and i
 CLICHECK
 
 echo
+echo "== Models Cadre can use =="
+"$PY" - "$ROOT" <<'DETECT'
+import sys
+sys.path.insert(0, sys.argv[1])
+from cli.console import describe_backends
+from runtime.providers import detect_backends
+print("  " + describe_backends(detect_backends()))
+DETECT
+
+echo
 cat <<'NEXT'
 Cadre setup is complete.
 
 Next steps:
-  ./cadre                                Workflows you can run today, recent traces
+  ./cadre                                Workflows, recent traces, then the task console
   ./cadre workflows run pr-review
   ./cadre run "What is 17 * 23?"
   ./cadre chat --provider offline "Triage: the nightly build failed"

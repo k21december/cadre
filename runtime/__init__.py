@@ -3,6 +3,8 @@
 from .providers import (
     AnthropicProvider,
     ClaudeCodeAdapter,
+    ClaudeCodeProvider,
+    detect_backends,
     GrokBotAdapter,
     LLMResponse,
     MockProvider,

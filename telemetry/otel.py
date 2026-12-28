@@ -224,6 +224,7 @@ def load_spans(trace_file: Path | str | None = None, trace_id: str | None = None
 def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
     """Compute token/cost attribution, routing distribution, Karen gate counts, and bloat warnings."""
     traces: set[str] = set()
+    savings = {"tasks": 0, "tokens_used": 0, "tokens_saved": 0, "cache_hits": 0, "escalations": 0}
     total_prompt = 0
     total_completion = 0
     total_cached = 0
@@ -286,6 +287,13 @@ def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
                     "prompt_to_completion_ratio": round(ratio, 2),
                 })
 
+        elif name == "task.tokens":
+            savings["tasks"] += 1
+            savings["tokens_used"] += int(attrs.get("task.tokens_used", 0))
+            savings["tokens_saved"] += int(attrs.get("task.tokens_saved", 0))
+            savings["cache_hits"] += bool(attrs.get("task.cache_hit"))
+            savings["escalations"] += bool(attrs.get("task.escalated"))
+
         elif name == "tool.exec":
             tool_calls += 1
 
@@ -310,6 +318,7 @@ def analyze_traces(spans: list[dict[str, Any]]) -> dict[str, Any]:
             "cache_hit_rate": cache_hit_rate,
         },
         "total_cost_usd": round(total_cost, 6),
+        "savings": savings,
         "tier_counts": tier_counts,
         "karen_decisions": karen_decisions,
         "by_model": by_model,

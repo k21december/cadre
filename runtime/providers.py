@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import subprocess
 import urllib.error
 import urllib.request
@@ -245,6 +246,12 @@ class AnthropicProvider(Provider):
                 }
                 for t in tools
             ]
+        if len(json.dumps([payload.get("system"), payload.get("tools")])) >= 4096:
+            mark = {"type": "ephemeral"}
+            if payload.get("tools"):
+                payload["tools"][-1]["cache_control"] = mark
+            if payload.get("system"):
+                payload["system"] = [{"type": "text", "text": payload["system"], "cache_control": mark}]
         return payload
 
     def chat(
@@ -402,6 +409,84 @@ class GrokBotAdapter:
             "status": status,
             "summary": summary,
         }
+
+
+class ClaudeCodeProvider(Provider):
+    """Use the signed-in Claude Code CLI (for example a campus plan). No API key.
+
+    Text only: every built-in tool, MCP server and settings file is switched off,
+    so nothing can act outside Karen's gate.
+    """
+
+    name = "claude-code"
+
+    def __init__(self, model: str = "sonnet", binary: str = "claude", timeout: int = 180):
+        self.model = model
+        self.binary = binary
+        self.timeout = timeout
+
+    @staticmethod
+    def signed_in(binary: str = "claude") -> bool:
+        if not shutil.which(binary):
+            return False
+        try:
+            proc = subprocess.run([binary, "auth", "status"], capture_output=True, text=True,
+                                  timeout=15, stdin=subprocess.DEVNULL, check=False)
+            return proc.returncode == 0 and bool(json.loads(proc.stdout).get("loggedIn"))
+        except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+            return False
+
+    def chat(self, messages, tools=None, temperature=0.2, max_tokens=1024) -> LLMResponse:
+        system = "\n".join(str(m.get("content", "")) for m in messages if m.get("role") == "system")
+        prompt = "\n\n".join(str(m.get("content", "")) for m in messages if m.get("role") != "system")
+        command = [self.binary, "-p", "--output-format", "json", "--model", self.model,
+                   "--system-prompt", system, "--tools", "", "--strict-mcp-config",
+                   "--setting-sources", "", "--no-session-persistence"]
+        with tempfile.TemporaryDirectory() as empty:  # no project instructions get pulled in
+            proc = subprocess.run(command, input=prompt, capture_output=True, text=True, cwd=empty,
+                                  timeout=self.timeout, check=False,
+                                  env={**os.environ, "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(max_tokens)})
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError:
+            data = {}
+        if proc.returncode != 0 or data.get("is_error") or "result" not in data:
+            why = str(data.get("result") or proc.stderr.strip() or f"exit code {proc.returncode}")[:300]
+            raise ValueError(f"Claude Code CLI failed: {why}")
+        raw = data.get("usage") or {}
+        cached = int(raw.get("cache_read_input_tokens") or 0)
+        usage = TokenUsage(
+            prompt_tokens=int(raw.get("input_tokens") or 0) + cached + int(raw.get("cache_creation_input_tokens") or 0),
+            completion_tokens=int(raw.get("output_tokens") or 0),
+            cached_tokens=cached,
+        )
+        return LLMResponse(content=str(data["result"]).strip(), model=self.model, provider=self.name,
+                           usage=usage, cost_usd=float(data.get("total_cost_usd") or 0.0),
+                           finish_reason=str(data.get("stop_reason") or "stop"))
+
+
+def detect_backends(env: dict[str, str] | None = None, probe_local: bool = True) -> dict[str, Any]:
+    """What can answer here: a cheap OpenAI-compatible endpoint and/or signed-in Claude Code."""
+    env = dict(os.environ) if env is None else env
+    cheap: Provider | None = None
+    saved_choice = env.get("CADRE_PROVIDER", "")
+    base = env.get("CADRE_API_BASE") or env.get("OPENAI_API_BASE") or env.get("OLLAMA_API_BASE")
+    keys = ("NVIDIA_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY")
+    if saved_choice != "offline" and (base or any(env.get(k) for k in keys)):
+        resolved = provider_from_env(tier=1)
+        cheap = None if isinstance(resolved, OfflineProvider) else resolved
+    if cheap is None and probe_local and saved_choice != "offline":
+        try:
+            opener = urllib.request.build_opener(_NoRedirect)
+            with opener.open("http://localhost:11434/v1/models", timeout=0.5) as resp:
+                models = json.load(resp).get("data") or []
+            if models:
+                cheap = OpenAICompatibleProvider(base_url="http://localhost:11434/v1",
+                                                 model=str(models[0]["id"]), name="ollama")
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            pass
+    claude = saved_choice != "offline" and env.get("CADRE_NO_CLAUDE") != "1" and ClaudeCodeProvider.signed_in()
+    return {"cheap": cheap, "claude": bool(claude)}
 
 
 def provider_from_env(

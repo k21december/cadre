@@ -1,6 +1,16 @@
 # Cadre
 
-**Run AI assistants on your own computer, with the model provider you choose.** Cadre connects directly to OpenAI, Anthropic, NVIDIA, OpenRouter, or a local model through Ollama. It handles simple tasks without calling a model, records usage, and checks tool actions before running them.
+**A task bus for AI workers that spends as few model tokens as it can.** Every task takes the cheapest path that works, and Cadre shows what each one used and saved.
+
+```
+task -> 1. script      known checks run in Python                      0 tokens
+        2. cache       same request, same files                        0 tokens
+        3. cheap model NVIDIA, Ollama or any OpenAI-compatible API     sliced context only
+        4. Claude      only if Karen's check rejects the cheap answer,
+                       or the task is a build
+```
+
+Anything can be the front door (Grok Bot, a script, the built-in console): it only has to add a task to the bus. Claude is reached through your signed-in Claude Code CLI (a campus plan works, no API key) or an Anthropic key.
 
 ## Quick start
 
@@ -8,16 +18,41 @@ You need Linux or macOS (Windows users: [WSL](https://learn.microsoft.com/window
 
 ```bash
 git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
+./cadre
 ```
 
-Press **Enter** to skip the optional questions. Setup installs Cadre into its own Python environment and runs a free offline demo. Then try:
+A bare `./cadre` opens the Task Bus Console. It says which models it found, then takes one task per line:
 
-```bash
-./cadre run "What is 17 * 23?"
-./cadre chat --provider offline "Triage: the nightly build failed"
+```
+task> 23 * 19
+437
+  tier 0 script | used 0 tok | saved ~223 tok | session saved ~223 tok | done
 ```
 
-The first command calculates the answer locally. The second shows a simple offline demo response; connect an AI model for open-ended questions.
+It finds signed-in Claude Code, `NVIDIA_API_KEY`, `OPENAI_API_KEY` (with `OPENAI_API_BASE` for any compatible endpoint), `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_API_BASE`, or Ollama on its usual local port. **If it finds one, open-ended tasks are sent to it and may cost money or plan usage.** Set `CADRE_PROVIDER=offline` to stay offline.
+
+## How tokens are saved
+
+| Technique | What it does |
+|---|---|
+| Deterministic first | Arithmetic, word counts, JSON checks, git status and listings never reach a model |
+| Fingerprint cache | An unchanged repeat is answered from disk; editing a file it depended on discards the entry. Requests about "now", "latest" and the like are not cached |
+| Context slicer | Named files are attached as the asked-for symbol, or capped; `read_file` takes lines, a symbol or a pattern |
+| Output compactor | Long logs, diffs and repeated tool results are shortened; error lines are kept first |
+| Hard cap | A task stops before passing 12,000 tokens (`--max-tokens`; [results](runtime/results/token-benchmark.json)) |
+| Lazy tools | At most three tool schemas per task, chosen once so the prompt prefix stays stable for caching |
+| Gated escalation | Claude is called when the cheap answer is empty, cut off, unsure or does not parse |
+
+`./cadre bench` compares Cadre with a naive client that sends every tool schema and every named file in full, on eight sample tasks:
+
+| | Estimated tokens |
+|---|---|
+| Naive client ([results](runtime/results/token-benchmark.json)) | 13,160 |
+| Cadre ([results](runtime/results/token-benchmark.json)) | 1,733 (86.8% fewer) |
+
+This is an offline measurement of what is sent to a stand-in model, at about 4 characters per token. The tasks include repeats and script-answerable ones, so your saving depends on your mix. It says nothing about answer quality, and it is not a comparison with Claude Code itself. The `saved` figure on each task is an estimate on the same basis.
+
+Limits: Karen's check catches unusable answers, not wrong ones. Through the Claude Code CLI, Cadre uses Claude for text only, with its tools switched off, and the CLI adds some tokens of its own that show up in `used`.
 
 ## Connect an AI model
 
@@ -105,7 +140,10 @@ An identical model request within 24 hours is answered from a local cache (`CADR
 
 | Command | What it does |
 |---|---|
+| `./cadre` | Open the Task Bus Console |
 | `./cadre run "Summarize: ..."` | Run a task and print the result |
+| `./cadre script --input data.csv -- python3 report.py` | Run a script once; replay its output while its inputs are unchanged |
+| `./cadre bench` | Run the offline token benchmark |
 | `./cadre route "What is 17 * 23?"` | Show how Cadre would handle a task without running it |
 | `./cadre chat` | Start an interactive conversation |
 | `./cadre run --budget 0.25 "Explain this project"` | Set an estimated spending limit for the run |

@@ -1,0 +1,64 @@
+{
+ "rows": [
+  {
+   "task": "What is 17 * 23?",
+   "naive": 244,
+   "cadre": 0,
+   "tier": 0,
+   "cache_hit": false
+  },
+  {
+   "task": "word count: the quick brown fox jumps over the lazy dog",
+   "naive": 253,
+   "cadre": 0,
+   "tier": 0,
+   "cache_hit": false
+  },
+  {
+   "task": "validate json: {\"a\": [1, 2, 3]}",
+   "naive": 247,
+   "cadre": 0,
+   "tier": 0,
+   "cache_hit": false
+  },
+  {
+   "task": "explain the function handler_42 in service.py",
+   "naive": 2476,
+   "cadre": 170,
+   "tier": 1,
+   "cache_hit": false
+  },
+  {
+   "task": "explain the function handler_42 in service.py",
+   "naive": 2476,
+   "cadre": 0,
+   "tier": 0,
+   "cache_hit": true
+  },
+  {
+   "task": "summarize the failure in build.log",
+   "naive": 6966,
+   "cadre": 1390,
+   "tier": 1,
+   "cache_hit": false
+  },
+  {
+   "task": "Label this: the nightly backup finished",
+   "naive": 249,
+   "cadre": 173,
+   "tier": 1,
+   "cache_hit": false
+  },
+  {
+   "task": "Label this: the nightly backup finished",
+   "naive": 249,
+   "cadre": 0,
+   "tier": 0,
+   "cache_hit": true
+  }
+ ],
+ "naive_tokens": 13160,
+ "cadre_tokens": 1733,
+ "saved_percent": 86.8,
+ "max_task_tokens_default": 12000
+}

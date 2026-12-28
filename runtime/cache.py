@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
 from typing import Any
 
 from telemetry.otel import default_trace_path
+
+from .tokenomics import Cache
 
 DEFAULT_TTL_SECONDS = 24 * 3600
 
@@ -24,25 +25,21 @@ def fingerprint(provider: str, model: str, messages: list[dict[str, Any]],
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-class ResponseCache:
+class ResponseCache(Cache):
+    """Model replies, kept in the same on-disk store as every other cached result, with a TTL."""
+
     def __init__(self, directory: Path | str | None = None, ttl_seconds: int = DEFAULT_TTL_SECONDS):
-        self.dir = Path(directory) if directory else default_trace_path().parent / "cache"
+        super().__init__(directory or default_trace_path().parent / "cache")
         self.ttl = ttl_seconds
 
     def get(self, key: str) -> dict[str, Any] | None:
+        row = super().get(key)
         try:
-            row = json.loads((self.dir / f"{key}.json").read_text(encoding="utf-8"))
-            if time.time() - float(row["saved_at"]) > self.ttl:
+            if row is None or time.time() - float(row["saved_at"]) > self.ttl:
                 return None
-            return row
-        except (OSError, ValueError, KeyError, TypeError):
+            return {**row, "content": row["output"]}
+        except (KeyError, TypeError, ValueError):
             return None
 
     def put(self, key: str, content: str, total_tokens: int) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        target = self.dir / f"{key}.json"
-        tmp = target.with_suffix(f".{os.getpid()}.tmp")
-        tmp.touch(mode=0o600)
-        tmp.write_text(json.dumps({"saved_at": time.time(), "content": content,
-                                   "total_tokens": total_tokens}), encoding="utf-8")
-        os.replace(tmp, target)
+        super().put(key, content, saved_at=time.time(), total_tokens=total_tokens)

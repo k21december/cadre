@@ -10,6 +10,14 @@ For queued work, Cadre has five assistants:
 - **DumE** sorts and summarizes text using a free or low-cost model.
 - **Karen** checks fixed safety rules and holds sensitive actions for you.
 
+## Task Bus Console and tokens
+
+Run `./cadre` with no arguments. Each line you type is recorded on the task bus and answered by the cheapest path: a script, the cache, a cheap model, or Claude if Karen's check rejects the cheap answer. The line under each answer shows the tier, tokens used and estimated tokens saved. `./cadre trace stats` shows the totals.
+
+- Signed-in Claude Code (`claude auth login`) is detected and needs no API key. Using it counts against your plan. Set `CADRE_NO_CLAUDE=1` to leave it out, or `CADRE_PROVIDER=offline` to use no model.
+- Any OpenAI-compatible endpoint works: `export OPENAI_API_KEY=... OPENAI_API_BASE=https://your-endpoint/v1 OPENAI_MODEL=...`.
+- On the bus, `python3 jarvis/bus.py run` answers DumE tasks by script or cache when it can. It escalates a rejected answer to Claude only with `--start-builds`.
+
 ## 1. What you need
 
 Required:
