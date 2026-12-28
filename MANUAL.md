@@ -67,7 +67,7 @@ Open `config.json` in a text editor. The main settings are:
 | `project_budget_usd` | `10` | Most Edith can spend on one new project |
 | `phase_budget_usd` | `4` | Most Edith can spend on one stage of a project |
 | `auto_push` | `false` | Leave this off so Edith doesn't upload finished work to GitHub automatically |
-| `ntfy_topic` | `your-alerts-topic` | Change to `""` to turn phone notifications off, or use your own private [ntfy](https://ntfy.sh) topic |
+| `ntfy_topic` | `your-alerts-topic` | Optional phone notifications. Change to `""` to turn them off, or use your own private [ntfy](https://ntfy.sh) topic |
 | `council_pin` | empty | Set a PIN if you use phone approvals |
 
 Your personal settings are ignored by Git, so they won't be uploaded with the project.
@@ -112,6 +112,34 @@ klaus/.venv/bin/klaus run --owner --planner openai "Open https://example.com and
 ```
 
 Klaus still checks each tool before using it.
+
+### Local dashboard
+
+Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
+
+1. Install [Node.js](https://nodejs.org/) (which includes npm) if you don't have it. It's needed to build the dashboard the first time.
+2. Run the quickstart if you haven't already. Then, from the `cadre` folder, run:
+
+   ```bash
+   bash klaus/scripts/start_local.sh
+   ```
+
+   The first run builds the dashboard, creates `klaus/.env`, and stops so you can set a password.
+3. Open `klaus/.env` in a text editor. Set `KLAUS_OWNER_EMAIL` to the email you want to sign in with, and set `KLAUS_OWNER_PASSWORD` to your own password of at least 12 characters. Git ignores this file.
+4. Run the same command again:
+
+   ```bash
+   bash klaus/scripts/start_local.sh
+   ```
+
+5. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in your browser and sign in.
+6. Send a task such as `What is 17 * 23?`. It works without an API key using the demo planner.
+
+While a task runs, the dashboard streams each step. If Klaus needs your permission, choose **Approve** or **Deny**. Open the **Runs** tab and pick a run to replay its OpenTelemetry trace; replaying doesn't run the task again.
+
+The dashboard shows Klaus tasks started in the dashboard. To check the whole task bus, including Edith builds and tasks held by Karen, run `klaus/.venv/bin/python jarvis/bus.py list`.
+
+Press **Ctrl+C** in the terminal to stop the dashboard. You can approve Klaus actions right in the dashboard; phone notifications through ntfy are optional.
 
 ### Run an Edith build with a spending limit
 
@@ -204,7 +232,7 @@ python3 karen/council.py skip report-1
 
 `approve` saves the draft in `karen/data/approved/`; Karen doesn't send it herself. `skip` drops a draft that is ready for approval. If Karen asks you a question, answer with `python3 karen/council.py answer q1 "Your answer"`, using the question's ID.
 
-For phone approvals, set your own private `ntfy_topic` and a `council_pin` in `config.json`, then run `python3 karen/council.py keepalive`. ntfy messages aren't encrypted, so keep the topic name private.
+Phone approvals are optional. To enable them, set your own private `ntfy_topic` and a `council_pin` in `config.json`, then run `python3 karen/council.py keepalive`. ntfy messages aren't encrypted, so keep the topic name private.
 
 ## 5. Troubleshooting and replaying a run
 

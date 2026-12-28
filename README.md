@@ -46,6 +46,20 @@ flowchart LR
 
 Jarvis runs on Grok and Edith runs on Claude Code. This repository contains the rules, supervision, bridges and safety checks around those tools.
 
+## Local dashboard
+
+Cadre includes a lightweight built-in local web dashboard (Klaus's FastAPI + React console). It's a basic top-down view of what the system is doing: watch live steps, handle pending approvals, and replay OpenTelemetry traces without spending tokens asking an agent for status.
+
+After the quickstart, run this from the repository root:
+
+```bash
+bash klaus/scripts/start_local.sh
+```
+
+The first run needs Node.js and npm to build the dashboard. It creates `klaus/.env` and stops; set `KLAUS_OWNER_PASSWORD` in that file to your own password of at least 12 characters, then run the command again. Open [http://127.0.0.1:8000](http://127.0.0.1:8000) and sign in with `KLAUS_OWNER_EMAIL` (default `owner@example.com`) and your password.
+
+The dashboard covers Klaus runs started in the dashboard. For the whole task bus, including Edith builds and tasks held by Karen, use `klaus/.venv/bin/python jarvis/bus.py list`. See the [manual](MANUAL.md#local-dashboard) for a walkthrough.
+
 ## Use the task bus
 
 After the quickstart, dispatch tasks yourself from the repository root:
@@ -66,7 +80,7 @@ Tasks are stored in `.cadre/tasks.jsonl` and outcomes in `.cadre/events.jsonl`. 
 | Jarvis | Create a Grok Bot routine that writes to the [task bus](jarvis/README.md). |
 | Edith | Install and sign in to Claude Code, then follow [Edith's setup](edith/README.md). |
 | Klaus browser and console | Quickstart installs the Python dependencies; then run `klaus/.venv/bin/python -m playwright install chromium`. |
-| Karen | Copy the example rules as described in [Karen's setup](karen/README.md). Phone approvals use your own ntfy topic. |
+| Karen | Copy the example rules as described in [Karen's setup](karen/README.md). Phone approvals through ntfy are optional. |
 
 ```bash
 klaus/.venv/bin/pip install -r klaus/requirements.txt -r klaus/requirements-dev.txt
@@ -163,3 +177,7 @@ cd .. && python3 -m pytest karen edith # Karen and Edith (requires pytest)
 These tests call no paid model. In Klaus, some tests are skipped on a machine without Redis and Docker; CI has both.
 
 Cadre grew out of Klaus, a tool-using agent I have been building since July 2026. Built with Claude Code as a pair programmer; the architecture, evals and design decisions are mine. Built by Krishaan Somwanshi.
+
+## License
+
+[MIT](LICENSE)
