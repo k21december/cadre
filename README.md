@@ -4,6 +4,29 @@
 
 **New to Cadre?** Follow the [step-by-step manual](MANUAL.md).
 
+## Cadre v2 (Provider-Agnostic Direct Runtime — `v2` branch)
+
+Cadre v2 removes mandatory Grok Bot / Claude Code wrappers and runs as a standalone, direct-to-model runtime with zero "call-of-a-call" prompt bloat. Grok Bot and Claude Code remain **optional** plug-in adapters.
+
+- **Direct-to-Model Runtime + Built-in CLI (`runtime/`, `cli/`, `./cadre`):** Talks straight to any OpenAI-compatible API (NVIDIA Nemotron, OpenAI, OpenRouter, local Ollama) or Anthropic API over stdlib HTTP, with a built-in terminal frontend (`./cadre chat`, `./cadre run`, `./cadre status`, `./cadre approve`).
+- **Deterministic-First Routing (`jarvis/router.py`):** Tier 0 runs deterministic Python/Bash handlers (0 LLM tokens, $0.00); Tier 1 routes triage/grading to DumE (free/cheap direct API); Tier 2 reserves frontier models for complex multi-file engineering.
+- **Kernel-Level Karen + Isolated Container/VM Backend (`karen/`, `sandbox/`):** Explicit origin taint tracking (`user` vs `web`/`email`/`external`) blocks side-effect actions (`email`, `spend`, `delete`, `publish`, `push`) from tainted origins against prompt injection. Workers run in hardened Docker/Podman containers (`--cap-drop=ALL`, non-root, read-only `/control-plane:ro`, automatic `--network=none` when tainted) with a secret-scrubbed local fallback.
+- **Unified OpenTelemetry Spine + $0 Replay (`telemetry/`):** W3C JSONL spans across frontend -> router -> LLM call (tokens + USD cost) -> tool -> Karen gate -> sandbox, plus prompt-bloat detection and offline deterministic trace replay (`./cadre trace stats`, `./cadre trace replay`).
+
+See [docs/V2_ARCHITECTURE.md](docs/V2_ARCHITECTURE.md) for the full design.
+
+```bash
+# Try Cadre v2 right now (zero API keys required)
+./cadre route "What is 17 * 23?"
+./cadre run "What is 17 * 23?"
+./cadre chat --provider offline "Triage: nightly build failed"
+./cadre trace stats
+./cadre trace replay
+./cadre sandbox check
+```
+
+---
+
 ## Setup
 
 Requires Linux or macOS, Git, and Python 3.11 or newer. No API keys needed.

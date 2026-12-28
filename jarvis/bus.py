@@ -6,7 +6,8 @@ STATUS: functional
 Jarvis (or any orchestrator) appends tasks to tasks.jsonl. Running the bus sends
 each task to Klaus, Edith or DumE and records the outcome in events.jsonl. Email,
 spending, deletion, publishing and unknown actions are held for the owner and
-are never executed by this bus.
+are never executed by this bus. Tainted origins (web/email/external) are blocked
+by Karen's kernel gate.
 
     python3 jarvis/bus.py add klaus "What is 17 * 23?"
     python3 jarvis/bus.py add edith "Build a unit converter CLI with tests" --project unit-converter
@@ -45,12 +46,17 @@ def load_karen():
 
 
 def gate(action: dict, example_rules: bool = False) -> tuple[str, str]:
-    """Check an action before a worker runs. Risky actions always wait for the owner."""
+    """Check an action before a worker runs. Risky actions wait for the owner; tainted side-effects block."""
     kind = action.get("kind")
-    if kind == "work":
-        return "approve", "worker task; the worker's own policy still applies"
+    origin = action.get("origin")
     karen = load_karen()
     rules = json.loads((ROOT / "karen" / "rules.example.json").read_text()) if example_rules else karen.rules()
+    if origin is not None and karen.is_tainted(origin):
+        decision, why = karen.decide_v2(action, r=rules, origin=origin)
+        if decision != "approve":
+            return decision, why
+    if kind == "work":
+        return "approve", "worker task; the worker's own policy still applies"
     decision, why = karen.decide(action, rules)
     if decision == "block":
         return decision, why
@@ -98,7 +104,7 @@ class Bus:
                 f.write(json.dumps(row) + "\n")
 
     def add(self, worker: str, goal: str, action: str = "work", project: str | None = None,
-            priority: str = "normal") -> dict:
+            priority: str = "normal", origin: str = "user") -> dict:
         if worker not in WORKERS:
             raise ValueError(f"unknown worker: {worker}")
         if not goal.strip():
@@ -106,7 +112,7 @@ class Bus:
         if priority not in PRIORITIES:
             raise ValueError(f"unknown priority: {priority}")
         task = {"id": uuid.uuid4().hex[:8], "from": "jarvis", "worker": worker,
-                "goal": goal, "action": action, "priority": priority}
+                "goal": goal, "action": action, "priority": priority, "origin": origin}
         if project:
             task["project"] = project
         self._append(self.tasks, task)
@@ -127,6 +133,24 @@ class Bus:
             out.append({**task, "status": e.get("status", "queued"),
                         "result": e.get("result", e.get("why", ""))})
         return out
+
+    def approve(self, task_id: str, note: str = "approved by owner") -> dict:
+        """Approve a task currently in waiting-approval state (never overrides blocked/tainted tasks)."""
+        match = next((t for t in self.state() if t.get("id") == task_id), None)
+        if match is None:
+            raise ValueError(f"task not found: {task_id}")
+        if match["status"] != "waiting-approval":
+            raise ValueError(f"task {task_id} is '{match['status']}', not 'waiting-approval'")
+        return self.event(match, "approved", why=note)
+
+    def deny(self, task_id: str, note: str = "denied by owner") -> dict:
+        """Deny a task currently in waiting-approval state."""
+        match = next((t for t in self.state() if t.get("id") == task_id), None)
+        if match is None:
+            raise ValueError(f"task not found: {task_id}")
+        if match["status"] != "waiting-approval":
+            raise ValueError(f"task {task_id} is '{match['status']}', not 'waiting-approval'")
+        return self.event(match, "denied", why=note)
 
     def high_waiting(self) -> bool:
         """Is a high-priority task still queued? Read fresh: tasks can arrive during a run."""
@@ -150,7 +174,10 @@ class Bus:
                     continue
 
                 action = task.get("action", "work")
-                decision, why = gate({"kind": action}, example_rules=example_rules)
+                gate_payload = {"kind": action}
+                if "origin" in task:
+                    gate_payload["origin"] = task["origin"]
+                decision, why = gate(gate_payload, example_rules=example_rules)
                 if decision != "approve":
                     status = "blocked" if decision == "block" else "waiting-approval"
                     results.append(self.event(task, status, why=why))
@@ -204,6 +231,7 @@ def main() -> int:
     add.add_argument("--action", default="work", choices=("work", *HELD_ACTIONS))
     add.add_argument("--project", help="Project name for an Edith build.")
     add.add_argument("--priority", default="normal", choices=PRIORITIES)
+    add.add_argument("--origin", default="user", help="Origin for Karen taint tracking (user|web|email|external).")
     run = sub.add_parser("run", help="Run queued tasks.")
     run.add_argument("--planner", choices=("demo", "openai"), default="demo")
     run.add_argument("--start-builds", action="store_true",
@@ -213,7 +241,7 @@ def main() -> int:
 
     bus = Bus()
     if args.command == "add":
-        print(json.dumps(bus.add(args.worker, args.goal, args.action, args.project, args.priority)))
+        print(json.dumps(bus.add(args.worker, args.goal, args.action, args.project, args.priority, args.origin)))
     elif args.command == "run":
         results = bus.run(planner=args.planner, start_builds=args.start_builds)
         for r in results:

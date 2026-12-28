@@ -42,7 +42,7 @@ jobs:
       - name: install
         run: python -m venv .venv && .venv/bin/pip install -q pytest==8.3.4
       - name: jarvis, karen, edith and dume
-        run: .venv/bin/python -m pytest -q jarvis karen edith dume
+        run: .venv/bin/python -m pytest -q jarvis karen edith dume tests
       - name: check shell scripts
         run: bash -n setup.sh quickstart.sh edith/*.sh edith/hooks/*.sh
 
