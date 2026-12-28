@@ -21,7 +21,7 @@ flowchart LR
   trace["OpenTelemetry spans<br/>JSONL per run"]
   registry["WorkerRegistry"]
   subgraph workers[Worker ABC implementations]
-    inproc["in-process: utility, email, notion,<br/>agenda, web, ubereats, projects, jobs"]
+    inproc["in-process: utility, email, notion,<br/>agenda, web, ubereats, projects, tickets"]
     code["CodeWorker<br/>Docker sandbox"]
     remote["RemoteWorker<br/>HTTP + heartbeats"]
     mcpw["McpWorker<br/>stdio MCP servers"]

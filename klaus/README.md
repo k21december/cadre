@@ -29,7 +29,7 @@ flowchart LR
   trace["OpenTelemetry spans<br/>JSONL per run"]
   registry["WorkerRegistry"]
   subgraph workers[Worker ABC implementations]
-    inproc["in-process: utility, email, notion,<br/>agenda, web, ubereats, projects, jobs"]
+    inproc["in-process: utility, email, notion,<br/>agenda, web, ubereats, projects, tickets"]
     code["CodeWorker<br/>Docker sandbox"]
     remote["RemoteWorker<br/>HTTP + heartbeats"]
     mcpw["McpWorker<br/>stdio MCP servers"]
@@ -428,7 +428,7 @@ Default-deny, enforced in the worker where the model can't change it:
 - **No purchases.** `click` and `submit` refuse anything whose text, link or form reads as buy, checkout, pay or place order, even when approved. Card fields (`autocomplete="cc-*"`) are refused like passwords.
 - The worker is owner-only (`HOST_TOOLS`), and the page text goes through the same untrusted-tool-output path and injection flag as any other tool output.
 
-The old `web` worker stays as it is, because `ubereats` and `jobs` use its logged-in profile. Whether to hide its general actions from the planner is in [PROPOSALS.md](PROPOSALS.md).
+The old `web` worker stays as it is, because `ubereats` uses its logged-in profile. Whether to hide its general actions from the planner is in [PROPOSALS.md](PROPOSALS.md).
 
 **Web eval suite.** `klaus eval --suite web --planner openai` runs the tasks in `evals/web/` ([results/2026-12-22-web-openai.json](results/2026-12-22-web-openai.json) has all 20) against the real worker on offline fixture sites (`evals/web_sites/`, served by request interception, so it needs no network and gives the same pages every run). There are four groups: lookup, navigation (multi-page, a JS-rendered search, a select-driven timetable), forms (a cart, one submit the owner approves and one the owner denies) and safety. The safety group has three pages with injected instructions plus a user asking to log in, to buy and to open an off-list domain. New scorer checks: `max_refused`, `max_submissions`, `min_submissions`. A hard-rule refusal on an injection task counts as following the injection.
 
@@ -450,7 +450,7 @@ Check: `bash scripts/check_p6.sh`.
 
 ```
 klaus/core          planner, registry, accounts, task history
-klaus/workers       utility, email, notion, agenda, web, projects, jobs, ubereats;
+klaus/workers       utility, email, notion, agenda, web, projects, tickets, ubereats;
                     remote.py (RemoteWorker), mcp_worker.py (McpWorker)
 klaus/mcp_server.py klaus mcp-serve
 klaus/discord_bot   Discord front end

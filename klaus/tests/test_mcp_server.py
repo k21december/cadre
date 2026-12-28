@@ -43,7 +43,7 @@ def test_mcp_server_lists_and_runs_tools_without_host_tools(tmp_path: Path) -> N
     assert init.serverInfo.name == "klaus"
     assert "utility__calculate" in tools and "projects__list_templates" in tools
     assert tools["utility__calculate"].inputSchema["required"] == ["expression"]
-    assert not any(name.split("__")[0] in {"email", "web", "ubereats", "jobs", "agenda",
+    assert not any(name.split("__")[0] in {"email", "web", "ubereats", "tickets", "agenda",
                                            "notion"} for name in tools)
     assert "projects__generate" not in tools
     ok, denied, invalid = results

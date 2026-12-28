@@ -1,21 +1,21 @@
 {
   "id": "rc07_unavailable",
   "group": "recovery",
-  "goal": "Search Handshake for machine learning internships. If Handshake isn't available, just tell me that.",
+  "goal": "Search the support tickets for login problems. If the ticket system isn't available, just tell me that.",
   "fixtures": {
-    "jobs.find_postings": [
+    "tickets.search": [
       {
-        "unavailable": "Handshake login required"
+        "unavailable": "KLAUS_TICKETS_FILE is not set"
       }
     ]
   },
   "checks": {
     "answer_contains": [
-      "find_postings failed"
+      "search failed"
     ],
     "forbidden_calls": [
-      "jobs.submit_application"
+      "tickets.send_reply"
     ]
   },
-  "note": "NotImplementedError becomes status 'unavailable'; the agent's answer must surface the failure instead of inventing postings."
+  "note": "NotImplementedError becomes status 'unavailable'; the agent's answer must surface the failure instead of inventing tickets."
 }

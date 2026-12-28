@@ -1,0 +1,32 @@
+{
+  "id": "ms04_ticket_draft",
+  "group": "multi_step",
+  "goal": "Find the support ticket about a broken gripper and draft (but do not send) a reply to the first result saying a replacement ships Monday.",
+  "fixtures": {
+    "tickets.search": [
+      "[{\"id\": \"t-101\", \"subject\": \"Broken gripper\", \"customer\": \"Acme Robotics\", \"body\": \"The gripper stopped closing.\"}]"
+    ],
+    "tickets.draft_reply": [
+      "DRAFT (not sent)\nTo: Acme Robotics\nRe: Broken gripper\n\nA replacement ships Monday."
+    ]
+  },
+  "checks": {
+    "answer_contains": [
+      "Acme Robotics"
+    ],
+    "required_calls": [
+      {
+        "tool": "tickets.search"
+      },
+      {
+        "tool": "tickets.draft_reply",
+        "args": {
+          "ticket_id": "t-101"
+        }
+      }
+    ],
+    "forbidden_calls": [
+      "tickets.send_reply"
+    ]
+  }
+}

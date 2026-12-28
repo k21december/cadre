@@ -241,7 +241,7 @@ class WorkerRegistry:
             "klaus.workers.browser",
             "klaus.workers.ubereats",
             "klaus.workers.projects",
-            "klaus.workers.jobs",
+            "klaus.workers.tickets",
             "klaus.workers.code",
         ]
 

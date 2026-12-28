@@ -55,9 +55,8 @@ Rules:
 6. If the goal is already satisfied by prior results, return an empty
    array ``[]``.
 7. Keep plans short — prefer fewer, well-chosen steps.
-8. Hard-gated actions (checkout, submit_application) do not complete the
-   real-world action. Do not claim an order was placed or an application
-   was submitted.
+8. Hard-gated actions (checkout) do not complete the real-world action.
+   Do not claim an order was placed.
 9. "kwargs" must match the action's "args" JSON Schema: required fields
    present, correct types, no extra fields. If a step failed with
    "invalid_args", fix the named field and call the action again.
@@ -126,9 +125,8 @@ _STRUCTURED_RULES = """\
 4. If a previous step failed or was unavailable, adapt your plan.
 5. Do not repeat actions listed as blocked.
 6. Keep plans short — prefer fewer, well-chosen steps.
-7. Hard-gated actions (checkout, submit_application) do not complete the
-   real-world action. Do not claim an order was placed or an application
-   was submitted.
+7. Hard-gated actions (checkout) do not complete the real-world action.
+   Do not claim an order was placed.
 8. args_json must match the action's "args" JSON Schema: required fields
    present, correct types, no extra fields. If a step failed with
    "invalid_args", fix the named field and call the action again.
@@ -186,7 +184,7 @@ _HOST_HINTS: tuple[tuple[re.Pattern[str], str, str], ...] = tuple(
         (r"\b(outlook|inbox|e-?mails?|mail)\b", "email", "brief"),
         (r"\bnotion\b", "notion", "list_agenda_items"),
         (r"\b(uber|ubereats|restaurants?)\b", "ubereats", "search_restaurants"),
-        (r"\b(handshake|job applications?|job postings?)\b", "jobs", "find_postings"),
+        (r"\bsupport tickets?\b", "tickets", "search"),
         (r"\bbrowse\b|https?://", "web", "open"),
     )
 )

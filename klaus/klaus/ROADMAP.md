@@ -22,7 +22,7 @@
 | Feature | Module | Description | Status |
 |---------|--------|-------------|--------|
 | **Uber Eats Ordering** | `klaus/workers/ubereats.py` | Search restaurants, browse menus, add to cart. | Search / menu / add-to-cart flows are implemented but **selectors require live verification**. Checkout is **gated, not complete**: on confirmation it sends a notifier alert and stops — there is no code path that places the order (no reply-based confirmation yet), so ordering cannot complete automatically. Requires one-time manual login. |
-| **Job Applications** | `klaus/workers/jobs.py` | Search Handshake postings and prepare tailored materials via OpenAI. | Posting search and OpenAI cover-letter preparation are implemented but **selectors require live verification**. Submission is **gated, not complete**: on confirmation it sends a notifier alert, logs a `pending_confirmation` entry, and stops — the application form is never filled or submitted (no reply-based confirmation yet). Requires one-time school SSO login. |
+| **Support Tickets** | `klaus/workers/tickets.py` | Search a ticket queue, draft a reply, send it after approval. | Works on a JSON file. A real help desk API (Zendesk, Linear) is not connected. |
 
 ## Planned 📋
 
@@ -31,7 +31,6 @@ _All previously planned features have been built.  Future ideas:_
 | Feature | Description |
 |---------|-------------|
 | **Reply-based confirmation** | Allow the notifier to receive replies from Discord/ntfy so hard-gated actions (checkout, submit) can proceed automatically after human acknowledgement. |
-| **PDF resume parsing** | Add proper PDF text extraction for the jobs worker's `prepare_application` action. |
 | **Selector auto-repair** | Use LLM + screenshot analysis to detect and suggest selector fixes when browser workers fail. |
 | **Bring-your-own model key** | Encrypt a per-account OpenAI key. Today every account uses the server `OPENAI_API_KEY` or the demo planner. |
 | **Shared rate limits** | Move the in-memory limit counters to Redis before running more than one replica. |

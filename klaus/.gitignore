@@ -10,7 +10,6 @@ __pycache__/
 *.pyc
 .venv/
 data/*.json
-data/job_applications_log.json
 projects/
 .DS_Store
 state/

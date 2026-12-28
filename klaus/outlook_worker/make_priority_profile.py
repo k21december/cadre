@@ -7,24 +7,20 @@ RAW_FILE = Path("data/email_priority_profile_raw.json")
 OUT_FILE = Path("data/email_priority_profile.json")
 
 ORG_NOISE = [
-    "global news", "daily digest", "newsletter", "grubhub", "parallels",
-    "college ave", "dorm room movers", "team giving day", "a16z speedrun",
-    "student life", "housing", "residential", "northeastern university"
+    "daily digest", "newsletter", "sale", "unsubscribe", "promotions"
 ]
 
 COURSE_SYSTEM = [
-    "math", "phys", "ge1502", "merged", "spring 2026", "canvas", "instructure"
+    "canvas", "instructure"
 ]
 
 IMPORTANT_SYSTEMS = [
     "canvas", "instructure", "registrar", "billing", "financial",
-    "duo", "security", "nu alert", "student account", "advising"
+    "security", "account", "advising"
 ]
 
 IMPORTANT_HUMAN_CONTEXT = [
-    "harvard", "mgb", "mass general", "brigham", "research", "lab",
-    "professor", "advisor", "recruiter", "hiring", "internship",
-    "interview", "application", "meeting", "future plans", "i-9"
+    "research", "lab", "professor", "advisor", "meeting", "deadline"
 ]
 
 def has_real_letters(s):

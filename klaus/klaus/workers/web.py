@@ -4,7 +4,7 @@ Web browsing worker for Klaus — shared browser-automation foundation.
 STATUS: functional — pending live-selector verification
 
 Provides a persistent Playwright browser context that other browser-based
-workers (ubereats, jobs) reuse, plus general-purpose browsing actions.
+workers (ubereats) reuse, plus general-purpose browsing actions.
 Uses the synchronous Playwright API so it doesn't conflict with the
 Discord asyncio loop.
 
@@ -42,7 +42,7 @@ _SCREENSHOT_DIR = _PROJECT_ROOT / "data"
 
 # ---------------------------------------------------------------------------
 # Selector map — site-specific selectors used by this worker and extended
-# by other workers (ubereats, jobs).  Keyed by site name → selector name.
+# by other workers (ubereats).  Keyed by site name → selector name.
 # When selectors break, update this dict rather than hunting through code.
 # ---------------------------------------------------------------------------
 SELECTORS: dict[str, dict[str, str]] = {
@@ -271,7 +271,7 @@ class WebWorker(Worker):
     """Shared browser-automation worker.
 
     Provides a persistent Playwright browser context and general-purpose
-    browsing actions.  Other browser-based workers (ubereats, jobs) import
+    browsing actions.  Other browser-based workers (ubereats) import
     and reuse this worker's context rather than launching their own.
     """
 

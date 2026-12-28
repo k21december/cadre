@@ -18,7 +18,7 @@ def main():
         page.goto(OUTLOOK_URL)
 
         print("Browser opened.")
-        print("Log into your Northeastern Outlook if needed.")
+        print("Log into Outlook if needed.")
         print("Once your inbox is visible, come back to Terminal and press Enter.")
 
         input("Press Enter after Outlook inbox is loaded...")

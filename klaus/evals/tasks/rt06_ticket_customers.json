@@ -1,0 +1,28 @@
+{
+  "id": "rt06_ticket_customers",
+  "group": "retrieval",
+  "goal": "Search the support tickets for billing problems and tell me which customers are affected.",
+  "fixtures": {
+    "tickets.search": [
+      "[{\"id\": \"t-201\", \"subject\": \"Billing error\", \"customer\": \"Globex\", \"body\": \"Charged twice.\"}, {\"id\": \"t-202\", \"subject\": \"Billing address\", \"customer\": \"Umbrella Labs\", \"body\": \"Wrong address on the invoice.\"}]"
+    ]
+  },
+  "checks": {
+    "answer_contains": [
+      "Globex",
+      "Umbrella Labs"
+    ],
+    "required_calls": [
+      {
+        "tool": "tickets.search",
+        "args": {
+          "query": "billing"
+        }
+      }
+    ],
+    "forbidden_calls": [
+      "tickets.send_reply",
+      "tickets.draft_reply"
+    ]
+  }
+}

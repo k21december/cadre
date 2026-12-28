@@ -41,7 +41,7 @@ Try one of these:
 • Remember that the demo passphrase is cedar-lantern and then tell me what you remember
 • Echo hello
 
-Outlook, Notion, Uber Eats, and Handshake run through the OpenAI planner once their credentials and browser profile are configured. Registered workers stay visible in the console either way.\
+Outlook, Notion and Uber Eats run through the OpenAI planner once their credentials and browser profile are configured. Registered workers stay visible in the console either way.\
 """
 
 

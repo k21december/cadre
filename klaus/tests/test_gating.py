@@ -34,7 +34,7 @@ HOST_GOALS = {
     "web": "open https://example.com",
     "notion": "list my notion pages",
     "ubereats": "find restaurants on uber eats",
-    "jobs": "find job postings on handshake",
+    "tickets": "find support tickets about refunds",
     "agenda": "build my daily agenda",
 }
 

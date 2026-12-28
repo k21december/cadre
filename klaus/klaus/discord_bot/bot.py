@@ -446,7 +446,7 @@ def describe_workspace(ws: Workspace) -> str:
         f"Member scopes: {', '.join(sorted(ws.member_scopes))}",
         f"Members can use: {', '.join(member_tools)}",
         f"Denied here: {', '.join(sorted(ws.deny)) or 'nothing extra'}",
-        "Host tools (email, web, notion, ubereats, jobs, agenda) stay with the Klaus owner.",
+        "Host tools (email, web, notion, ubereats, tickets, agenda) stay with the Klaus owner.",
     ])
 
 

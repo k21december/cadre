@@ -131,7 +131,7 @@ B, built. The hooks are:
   with `KLAUS_SMALL_MODEL` when routing is on; its calls land in the same `usage` list,
   so budgets and eval cost see them.
 - `Worker.parallel_safe` (default `True`; `False` on the Playwright workers web, email,
-  ubereats, jobs): with the parallel flag those steps run on the agent's own thread.
+  ubereats): with the parallel flag those steps run on the agent's own thread.
 - `klaus.workers.base.RetryableError`: a worker raises it for a failure worth retrying
   (HTTP 503, rate limit). `TimeoutError` and `ConnectionError` count as transient
   too. `RemoteWorker` keeps raising plain `RuntimeError` for network failures on
@@ -208,7 +208,7 @@ not yet, and that is written down as a limit, not hidden.
 
 **Options.**
 1. Leave both in the list. Nothing changes, but the model sometimes picks the unguarded one.
-2. Keep the `web` module (ubereats and jobs import its context) and hide its general actions (`open`, `get_text`, `get_html`, `click`, `fill`) from the planner, so general browsing goes through `browser`.
-3. Delete `web` and move ubereats and jobs onto `browser`. They need logins, which `browser` refuses on purpose, so this doesn't work without weakening the rules.
+2. Keep the `web` module (ubereats imports its context) and hide its general actions (`open`, `get_text`, `get_html`, `click`, `fill`) from the planner, so general browsing goes through `browser`.
+3. Delete `web` and move ubereats onto `browser`. It needs a login, which `browser` refuses on purpose, so this doesn't work without weakening the rules.
 
 **Recommendation.** Option 2. It is a small change to `WebWorker.describe()`, and nothing that imports `web` breaks. The tasks scripted against `web.*` (ad02, lc01, lc02, ms08, rc01, rc04, rt01, rt05, lv04, lv05) would have to move to `browser` fixtures. Until Krishaan decides, both stay in production, and only the web eval suite leaves `web` out (`evals/runner.py`), so that suite measures the browser worker alone.

@@ -38,7 +38,7 @@ from websockets.sync.client import connect
 ROOT = Path(__file__).resolve().parent.parent
 OWNER = {"email": "smoke@example.com", "password": "smoke-test-password"}
 TERMINAL = {"final", "error"}
-HOST_TOOLS = {"email", "web", "ubereats", "jobs", "agenda", "notion"}
+HOST_TOOLS = {"email", "web", "ubereats", "tickets", "agenda", "notion"}
 
 
 def free_port() -> int:
