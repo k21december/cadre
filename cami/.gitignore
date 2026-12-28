@@ -1,8 +1,0 @@
-.venv/
-data/runtime/
-*.log
-__pycache__/
-.pytest_cache/
-browser-profile*/
-secrets.env
-.env*

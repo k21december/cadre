@@ -16,8 +16,52 @@ import socket
 import urllib.error
 import urllib.request
 
-from .reply import Reply
-from .style import lint_say
+from dataclasses import asdict, dataclass
+
+
+@dataclass
+class Reply:
+    say: str                       # shown or spoken to the user: 1-3 plain sentences
+    show: str = ""                 # optional longer text rendered on screen
+    action: dict | None = None     # e.g. {"open": url}, {"open_app": name}, {"grok": text}, {"runner": text}
+    task_id: str | None = None
+    needs_approval: bool = False   # True = nothing ran; waits for the owner's tap
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), sort_keys=True)
+
+
+# Lint for short replies: warm, short, no lists, no markdown, no jargon.
+MAX_SENTENCES, MAX_WORDS = 3, 60
+JARGON = {"api", "json", "regex", "subprocess", "stdout", "stderr", "pid", "pgid", "endpoint",
+          "webhook", "payload", "cli", "repo", "p25", "p75", "percentile", "null", "traceback"}
+_LIST = re.compile(r"^\s*([-*\u2022]|\d+[.)])\s+", re.M)
+_MD = re.compile(r"(\*\*|__|`|^#+\s|\[[^\]]+\]\([^)]+\))", re.M)
+
+
+def _sentences(text: str) -> list[str]:
+    # Mask decimals and URLs/domains so "$2.50" or "github.com" don't count as sentence ends.
+    masked = re.sub(r"(\S)\.(\S)", r"\1\2", text)
+    return [s for s in re.split(r"[.!?]+(?:\s|$)", masked) if s.strip()]
+
+
+def lint_say(text: str) -> list[str]:
+    problems = []
+    if not text.strip():
+        problems.append("empty")
+    if len(_sentences(text)) > MAX_SENTENCES:
+        problems.append(f"more than {MAX_SENTENCES} sentences")
+    if _LIST.search(text):
+        problems.append("bullet or numbered list")
+    if _MD.search(text):
+        problems.append("markdown")
+    if len(text.split()) > MAX_WORDS:
+        problems.append(f"over {MAX_WORDS} words")
+    words = {w.lower() for w in re.findall(r"[A-Za-z0-9]+", text)}
+    bad = sorted(words & JARGON)
+    if bad:
+        problems.append("jargon: " + ", ".join(bad))
+    return problems
 
 SECRETS_PATH = os.path.expanduser("~/.config/jarvis/secrets.env")
 FIELDS = ("reply", "text", "message", "output", "result", "response")
@@ -115,9 +159,9 @@ def ask_jarvis(exact_text: str, timeout: float = 30.0, board_task: str | None = 
         return Reply(say="Jarvis isn't connected on this machine yet, so I couldn't ask. "
                          "The one-line setup step is in the readme.",
                      show=SETUP, action={"grok": "error", "kind": "not_connected"})
-    body = {"text": exact_text, "source": "cami"}
+    body = {"text": exact_text, "source": "cadre"}
     if board_task:  # where Jarvis posts its result (Bearer BOARD_TOKEN, set up on Jarvis's side; never sent here)
-        host = os.environ.get("CAMI_SERVE_HOST", "your-box.your-tailnet.ts.net")
+        host = os.environ.get("CADRE_CALLBACK_HOST", "callback.example.com")
         body.update(board_task=board_task, callback=f"https://{host}/api/board/{board_task}/result")
     data = json.dumps(body).encode("utf-8")
     for attempt in (1, 2):

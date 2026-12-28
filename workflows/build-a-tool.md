@@ -16,4 +16,4 @@
    python3 karen/karen_gate.py '{"kind": "push", "leaks": 0}'
    ```
 
-Follow along with `python3 edith/pipeline.py projects`, or on the HUD's Builds page.
+Follow along with `python3 edith/pipeline.py projects`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PostToolUse/Stop hook: shows Edith's current step on the HUD's Now page (karen/now.py). Always exits 0, prints nothing."""
+"""PostToolUse/Stop hook: shows Edith's current step in Karen's current-status file (karen/now.py). Always exits 0, prints nothing."""
 import json, os, re, sys
 
 try:

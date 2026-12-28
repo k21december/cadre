@@ -267,7 +267,7 @@ def notify(msg, name, event=False):
             f.write(f"{time.strftime('%Y-%m-%d %H:%M')} {msg}\n")
         topic = load_config().get("ntfy_topic")
         if topic and (event or load_config().get("notify_all")):
-            base = os.environ.get("CAMI_NTFY_BASE", "https://ntfy.sh").rstrip("/")
+            base = os.environ.get("CADRE_NTFY_BASE", "https://ntfy.sh").rstrip("/")
             urllib.request.urlopen(urllib.request.Request(f"{base}/{topic}", data=msg.encode()[:3500],
                                                           headers={"Title": f"Project: {name}"}), timeout=15).close()
     except OSError:
@@ -372,7 +372,7 @@ def _killed_cost(stdout, root, t0):
 
 
 def _write_activity(root, data):
-    """.build/engine_activity.json: this Claude run's own output size + when it last grew (for the HUD and for you)."""
+    """.build/engine_activity.json: this Claude run's own output size + when it last grew (for the status view and for you)."""
     f = os.path.join(root, ".build", "engine_activity.json")
     try:
         if data is None:

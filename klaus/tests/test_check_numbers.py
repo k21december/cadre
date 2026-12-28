@@ -57,5 +57,5 @@ def test_both_sides_of_a_ratio_are_checked(tmp_path: Path) -> None:
 
 def test_cadre_readme_links_resolve_to_each_folders_results(tmp_path: Path) -> None:
     assert errors(tmp_path, "Success 80.0% ([run](klaus/results/baseline-live.json)).\n") == []
-    out = errors(tmp_path, "Success 80.0% ([run](cami/results/nope.json)).\n")
+    out = errors(tmp_path, "Success 80.0% ([run](jarvis/results/nope.json)).\n")
     assert len(out) == 1 and "does not exist" in out[0]

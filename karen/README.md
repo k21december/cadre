@@ -13,10 +13,10 @@ She can't send, publish or buy anything. An approved item waits in `data/approve
 
 1. Any agent submits a draft: `python3 council.py submit <id> <kind> "<label>" <file>`.
 2. `council.py tick` reviews new drafts and any build that paused. Cron runs it every 30 minutes.
-3. What passes shows up as "Ready". You approve it from the command line, the HUD, or a button in a phone notification.
+3. What passes shows up as "Ready". You approve it from the command line or a button in a phone notification.
 4. Your answers to her questions are added to `RULES.md`, so she doesn't ask twice.
 
-She also keeps the shared state the other agents use: the task board (`board.py`), what each agent is doing right now (`now.py`), and the status file the [HUD](../hud/README.md) shows (`council.py snapshot`).
+She also keeps the shared state the other agents use: the task board (`board.py`), what each agent is doing right now (`now.py`), and a status snapshot (`council.py snapshot`).
 
 ## Set it up
 
@@ -29,7 +29,7 @@ python3 council.py status
 
 It is standard-library Python. Reviews, `ask` and `plan` need Claude Code installed and signed in. Phone messages need an ntfy topic in `config.json`; set `council_pin` too, so that knowing the topic isn't enough to approve something. ntfy messages are not encrypted, so keep the topic private.
 
-`status.json` holds everything on your board. Encrypt it with `hud/tools/encrypt_status.mjs` before you publish it anywhere.
+`status.json` holds everything on your board. Keep it private and never publish it unencrypted.
 
 ## What is different from the one I run
 

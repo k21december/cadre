@@ -84,7 +84,7 @@ def test_listener_commands_need_the_pin(karen):
     assert karen.command("approve_item a", pin="1234") is None
     assert karen.command("approve_item a #1234", pin="1234") == "Approved 1: A"
     assert karen.command("skip_item b") == "Skipped b."
-    assert karen.command("cami open spotify") is None and karen.command("approve all") == "Nothing to approve."
+    assert karen.command("klaus open spotify") is None and karen.command("approve all") == "Nothing to approve."
 
 
 def test_paused_build_is_asked_about_once(karen, monkeypatch, tmp_path):

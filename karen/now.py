@@ -16,8 +16,8 @@ from datetime import datetime, timedelta
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("KAREN_DATA") or os.path.join(HERE, "data")
 CACHE = os.path.expanduser("~/.cache/cadre")           # written by edith/box-alive.sh
-SERVICES = os.environ.get("CADRE_SERVICES", "cami.api:cami.daemon:council.py listen").split(":")
-AGENTS = {"edith": "Edith", "karen": "Karen", "cami": "Cami", "jarvis": "Jarvis"}
+SERVICES = os.environ.get("CADRE_SERVICES", "council.py listen").split(":")
+AGENTS = {"edith": "Edith", "karen": "Karen", "jarvis": "Jarvis"}
 STATES = ("running", "waiting", "idle", "paused", "stopped")
 TASK_STATES = ("running", "paused", "done", "stopped")
 STALE = timedelta(minutes=10)

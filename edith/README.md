@@ -10,7 +10,7 @@ Edith is Claude Code running on an always-on Linux box. Claude Code does the eng
 | `session-keepalive.sh` | Restarts the Claude Code session and continues the last conversation |
 | `services-keepalive.sh` | Restarts any service in `services.conf` that is down, and sends one message after an outage |
 | `box-alive.sh`, `box-busy.sh` | Detect when the host paused the box, and keep it active while a job runs |
-| `hooks/`, `settings.example.json` | Block a git push that contains a key, protect test files from edits, and show her current step on the HUD |
+| `hooks/`, `settings.example.json` | Block a git push that contains a key, protect test files from edits, and record her current step in Karen's status file |
 
 ## The build supervisor
 

@@ -36,26 +36,28 @@ Give your Grok Bot access to the machine running Cadre and tell it to act as the
 |---|---|
 | `bus.py` | The file-backed task bus: dispatch to Edith and Klaus, hold risky actions, record events |
 | `grok.py` | Posts the owner's exact words to your Grok routine's webhook, retries once on a server error, and never logs the token |
-| `relay.py` | Receives a forwarded text at `POST /api/relay` and returns a short answer |
-| `routines/` | Example instructions for the bot: [builds](routines/builds.md), the main prompt, the text relay and the keep-awake routine |
+| `routines/` | Example instructions for the bot: [builds](routines/builds.md), the [main prompt](routines/jarvis.md) and the [keep-awake routine](routines/keep-awake.md) |
 
-## Optional webhook and text relay
+## Optional webhook
 
-1. In Grok, make a routine with an inbound webhook. Put its address and token in `~/.config/jarvis/secrets.env` (mode 600):
+In Grok, make a routine with an inbound webhook. Put its address and token in `~/.config/jarvis/secrets.env` (mode 600):
 
-   ```
-   GROK_WEBHOOK_URL=https://example.com/your-routine-webhook
-   GROK_WEBHOOK_TOKEN=your-token
-   ```
+```
+GROK_WEBHOOK_URL=https://example.com/your-routine-webhook
+GROK_WEBHOOK_TOKEN=your-token
+```
 
-2. For the text relay and result callbacks, give Jarvis a separate `BOARD_TOKEN` and your machine's address. `GROK_WEBHOOK_TOKEN` authenticates calls to Jarvis; `BOARD_TOKEN` only opens the relay and the result-callback route.
+Then forward a message from the repository root:
 
-`grok.py` only needs the webhook. For `relay.py` and result callbacks, Jarvis must be able to reach your machine over HTTPS, for example through a private network with a public route limited to those two paths.
+```bash
+python3 -c 'import sys; sys.path.insert(0, "jarvis"); import grok; print(grok.ask_jarvis("Hello Jarvis").show)'
+```
+
+For result callbacks, set `CADRE_CALLBACK_HOST` to the HTTPS host that receives them.
 
 ## What keeps it safe
 
 - **Every instruction to Jarvis passes [Karen's](../karen/README.md) gate first.** Questions and reports go through. Anything that could move money or change a bot waits for your OK.
-- **A forwarded text can ask, but it can't start anything.** A job, a browser task or a message to Jarvis is parked on the board until you approve it. A text is untrusted input.
 - **Tasks from web pages, posts or email are untrusted.** They can never lead to sending or spending without your approval.
 
 ## Tests

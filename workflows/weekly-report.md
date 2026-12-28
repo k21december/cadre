@@ -15,7 +15,7 @@ A draft goes out only after Karen has checked it and you have approved it.
    ```
 
 3. **Review** (**paid**). `python3 karen/council.py tick`. Karen approves it, fixes it and checks her own fix, drops it, or asks you a question. In cron this runs every 30 minutes.
-4. **You decide.** `python3 karen/council.py approve weekly-report`, or tap Approve in the HUD. The item moves to `karen/data/approved/`.
+4. **You decide.** `python3 karen/council.py approve weekly-report`, or use the approval button in a phone notification. The item moves to `karen/data/approved/`.
 5. **Send.** No sender is included. Whatever you use should ask the gate first, which exits 0 only on approve:
 
    ```

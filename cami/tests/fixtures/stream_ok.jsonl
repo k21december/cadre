@@ -1,3 +1,0 @@
-{"type": "system", "subtype": "init"}
-{"type": "assistant", "message": {"model": "claude-model", "id": "msg_1", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}], "usage": {"input_tokens": 2, "cache_creation_input_tokens": 32460, "cache_read_input_tokens": 0, "output_tokens": 4}}}
-{"type": "result", "subtype": "error_max_budget_usd", "is_error": true, "num_turns": 1, "result": null, "total_cost_usd": 0.259768}

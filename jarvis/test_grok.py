@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from cami import grok
-from cami.style import lint_say
+import grok
+from grok import lint_say
 
 TOKEN = "test-token-xyz-123"
 
@@ -81,7 +81,7 @@ def test_exact_text_forwarded(fake, monkeypatch):
     req = fake.requests[0]
     assert req["path"] == "/hook"
     sent = json.loads(req["body"])
-    assert sent == {"text": text, "source": "cami"}
+    assert sent == {"text": text, "source": "cadre"}
     assert req["headers"]["Authorization"] == f"Bearer {TOKEN}"
     assert req["headers"]["Content-Type"] == "application/json"
     assert r.action == {"grok": "ok"} and r.say == "All good."

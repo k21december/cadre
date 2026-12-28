@@ -1,12 +1,12 @@
-"""Bot-to-bot task board: who (cami, edith, jarvis, karen, scripts) is doing what, and every handoff.
+"""Bot-to-bot task board: who (edith, jarvis, klaus, karen, scripts) is doing what, and every handoff.
 
 data/board.json holds current tasks; data/board.jsonl is the append-only event log. Writes take an flock
-on data/board.lock, so Cami's daemon, the API and the scripts can all write safely.
+on data/board.lock, so all workers and scripts can write safely.
 
 CLI:
   python3 board.py list                     # short table
   python3 board.py show <id>                # one task with its full event history
-  python3 board.py summary                  # one line per bot (what Cami says for "what's everyone doing?")
+  python3 board.py summary                  # one line per bot
   python3 board.py add <owner> <title>
 """
 import fcntl
@@ -22,7 +22,7 @@ DATA = os.environ.get("KAREN_DATA") or os.path.join(HERE, "data")
 BOARD = os.path.join(DATA, "board.json")
 LOG = os.path.join(DATA, "board.jsonl")
 LOCK = os.path.join(DATA, "board.lock")
-OWNERS = ("cami", "edith", "jarvis", "karen", "scripts")
+OWNERS = ("edith", "jarvis", "klaus", "karen", "scripts")
 STATUSES = ("queued", "running", "waiting-you", "done", "failed", "blocked")
 ACTIVE = ("queued", "running", "waiting-you")
 FIELDS = ("title", "owner", "status", "step", "inputs", "result", "cost_usd")
@@ -63,7 +63,7 @@ def _log(rec):
         f.write(json.dumps(rec) + "\n")
 
 
-def create(title, owner, inputs=None, status="queued", who="cami", what=None):
+def create(title, owner, inputs=None, status="queued", who="jarvis", what=None):
     if owner not in OWNERS or status not in STATUSES:
         raise ValueError(f"bad owner/status: {owner}/{status}")
     t = {"id": "b" + secrets.token_hex(3), "title": str(title)[:200], "owner": owner, "status": status,
@@ -82,7 +82,7 @@ def create(title, owner, inputs=None, status="queued", who="cami", what=None):
 def update(tid, who, what=None, **fields):
     """Change fields and/or add one event. Unknown task -> None (a late callback must never crash a bot)."""
     bad = set(fields) - set(FIELDS)
-    if bad or fields.get("status", "queued") not in STATUSES or fields.get("owner", "cami") not in OWNERS:
+    if bad or fields.get("status", "queued") not in STATUSES or fields.get("owner", "jarvis") not in OWNERS:
         raise ValueError(f"bad update: {sorted(bad) or fields}")
     with _locked():
         b = _read()
@@ -121,13 +121,13 @@ def summary():
     """One line per bot: its newest active task, else its newest one. Plain code, no AI."""
     ts = tasks(500)
     lines = []
-    for o in ("edith", "jarvis", "karen", "scripts", "cami"):
+    for o in ("edith", "jarvis", "klaus", "karen", "scripts"):
         mine = [t for t in ts if t["owner"] == o]
         t = next((t for t in mine if t["status"] in ACTIVE), mine[0] if mine else None)
         if t:
             step = f", {t['step']}" if t.get("step") else ""
             lines.append(f"{o.capitalize()}: {t['title'][:70]} ({t['status']}{step})")
-        elif o != "cami":
+        else:
             lines.append(f"{o.capitalize()}: idle")
     return lines
 

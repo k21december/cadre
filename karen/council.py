@@ -10,9 +10,9 @@
   council.py ask "<question>"        answer a plain question about what's going on
   council.py plan                    once a day: compare progress with GOALS.md and suggest what to do next
   council.py digest                  summary push with an Approve button
-  council.py listen                  wait for approve/answer/ask messages from the phone or the HUD (runs forever)
+  council.py listen                  wait for approve/answer/ask messages from the phone (runs forever)
   council.py keepalive               start the listener if it isn't running (for cron)
-  council.py snapshot                write data/status.json for the HUD
+  council.py snapshot                write data/status.json with the current status
   council.py thread <id>             the full back-and-forth for one item
 
 Reviews run through Claude Code (`claude -p`) with a dollar cap per call. Karen never sends, publishes or buys
@@ -40,7 +40,7 @@ GOALS = os.path.join(WORKSPACE, "GOALS.md")
 D = now_status.DATA
 INBOX, APPROVED, THREADS = (os.path.join(D, x) for x in ("inbox", "approved", "threads"))
 READY, NEEDS, STATE = (os.path.join(D, x) for x in ("ready.json", "needs.json", "state.json"))
-NTFY = os.environ.get("CAMI_NTFY_BASE", "https://ntfy.sh").rstrip("/")
+NTFY = os.environ.get("CADRE_NTFY_BASE", "https://ntfy.sh").rstrip("/")
 ID = re.compile(r"[\w.-]{1,60}")
 
 jload, jsave = now_status.load, now_status.save
@@ -135,7 +135,7 @@ def add_need(kind, ref, question):
     jsave(NEEDS, needs + [{"qid": qid, "kind": kind, "ref": ref, "question": question,
                            "created": time.strftime("%Y-%m-%d %H:%M")}])
     thread(ref, "karen", f"asked the owner ({qid}): {question}")
-    push(f"{question}\nAnswer in the HUD, or send: answer {qid} <your answer>", title="Needs you")
+    push(f"{question}\nSend: answer {qid} <your answer>", title="Needs you")
     return qid
 
 
@@ -297,7 +297,7 @@ def activity(limit=30):
 
 
 def snapshot():
-    """data/status.json: everything the HUD shows. Encrypt it (hud/tools/encrypt_status.mjs) before publishing."""
+    """data/status.json: the current board and agent status. Keep it private."""
     acts, plan = activity(), jload(os.path.join(D, "plan.json"), {})
     out = {"updated": time.strftime("%Y-%m-%d %H:%M"), "ask_topic": approve_topic(),
            "ready": [{"id": r["id"], "kind": r["kind"], "title": r["label"], "why": r.get("why", "")} for r in jload(READY, [])],
@@ -363,7 +363,7 @@ def digest():
 # ---------- the listener ----------
 
 def command(raw, pin=""):
-    """One message from the phone or the HUD -> the reply, or None if it isn't for Karen.
+    """One message from the phone -> the reply, or None if it isn't for Karen.
     With a PIN set, a message must end with ' #<pin>', so knowing the topic alone isn't enough."""
     raw = (raw or "").strip()
     if pin:
