@@ -425,7 +425,11 @@ Check: `bash scripts/check_p5.sh`.
 
 ## Browser agent worker
 
-`browser` (`klaus/workers/browser.py`) lets the planner browse a site one action at a time. Each action returns a page view: the visible text, plus a number on every element the model can act on, e.g. `[3] link "Pricing" -> /pricing` or `[7] button "Search" (submits form)`. The planner picks the next action by number: `open`, `click`, `type` (also picks select options), `scroll`, `extract`, `back`, `submit`, `close`.
+`browser` (`klaus/workers/browser.py`) lets the planner browse a site one action at a time. Each action returns a page view: the visible text, plus a number on every element the model can act on, e.g. `[3] link "Pricing" -> /pricing` or `[7] button "Search" (submits form)`. The planner picks the next action by number: `open`, `click`, `type` (also picks select options), `scroll`, `extract`, `back`, `drag`, `submit`, `close`.
+
+`drag` takes two CSS selectors (or view numbers), or viewport coordinates. It refuses to touch anything `click`, `type` or a purchase rule would refuse, and non-GET requests stay blocked. In learned workflows every drag needs the owner's yes.
+
+All sessions in one process share a single Chromium (`klaus/workers/browser_pool.py`); each gets its own context, so cookies and storage are never shared. After a click or drag Klaus waits for the requests that action started and 40 ms without DOM changes, not for the network to go idle, so polling pages do not stall. Content drawn later by a bare timer appears on the next `read`.
 
 Why the planner is the browser agent and there is no second LLM loop inside the worker: step budgets, approvals, retries, tracing and the injection flag already wrap every planner step. A nested loop would need its own copy of each. The cost is that the planner sees one page view per step, which uses more input tokens than a loop with its own small context would. Why a simplified DOM rather than Playwright's accessibility snapshot: the snapshot has no stable handle to click, and the worker needs to tag submit buttons, password fields and card fields for the safety checks anyway.
 

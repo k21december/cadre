@@ -94,6 +94,25 @@ DESCRIBE_JS = r"""
 """
 
 
+# Pages with draggable elements or a canvas: list what a drag can name.
+DRAG_JS = r"""
+() => {
+  if (!document.querySelector('[draggable=true],[ondrop],canvas')) return [];
+  const out = [];
+  for (const el of document.body.querySelectorAll('[draggable=true],[ondrop],canvas,[id],[data-testid]')) {
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) continue;
+    const sel = el.id ? '#' + CSS.escape(el.id)
+      : el.dataset.testid ? `[data-testid="${CSS.escape(el.dataset.testid)}"]` : '';
+    if (sel) out.push(`${sel} "${(el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40)}"` +
+      ` at ${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`);
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+"""
+
+
 class StepFailed(RuntimeError):
     pass
 
@@ -127,10 +146,17 @@ class KlausDriver:
         if op == "click":
             nav = next((e["nav"] for e in self.elements() if e["ref"] == ref), "")
             if nav:  # go to the address: the page's click handlers never run
-                self.open(nav)
+                self.worker.run("open", url=nav, clicked=True)
                 return
         args = {"ref": ref, **({"text": value} if op == "type" else {})}
         self.worker.run(op, **args)
+
+    def drag(self, **spec: Any) -> None:
+        self.worker.run("drag", **spec)
+
+    def drag_hints(self) -> list[str]:
+        """Selectors to drag from and to; empty unless the page has draggable things."""
+        return self.worker._ensure_page().evaluate(DRAG_JS)
 
     def close(self) -> None:
         self.worker.close()
@@ -237,6 +263,16 @@ def step_risk(op: str, el: dict) -> str | None:
     return risk(el) or ("form submission" if op == "submit" else None)
 
 
+DRAG_KEYS = ("source", "target", "x", "y", "to_x", "to_y")
+DRAG_WHY = "dragging can move or change things, so what it does is unknown"
+
+
+def drag_label(spec: dict) -> str:
+    if "source" in spec:
+        return f"drag '{spec['source']}' to '{spec.get('target')}'"
+    return f"drag from {spec.get('x')},{spec.get('y')} to {spec.get('to_x')},{spec.get('to_y')}"
+
+
 def open_risk(url: str, elements: list[dict]) -> str | None:
     """A jump after the start page must be the site root or a safe link now on the page."""
     p = urlsplit(url)
@@ -278,6 +314,9 @@ TOOLS = [
     _tool("click", "Click element number ref.", ("ref",), ref="integer"),
     _tool("type", "Type text in (or pick an option of) element ref.", ("ref", "text"),
           ref="integer", text="string"),
+    _tool("drag", "Drag and drop. Give source and target (CSS selectors), or x, y, to_x, "
+          "to_y. Needs the owner's approval.", source="string", target="string",
+          x="number", y="number", to_x="number", to_y="number"),
     _tool("submit", "Submit the form of element ref. Needs the owner's approval.", ("ref",),
           ref="integer"),
     _tool("extract", "Read the text of the page, or of element ref.", ref="integer"),
@@ -294,8 +333,12 @@ SYSTEM = ("You operate a web browser to reach the user's goal, one tool call at 
 def _view(driver: Any) -> str:
     rows = [f'[{e["ref"]}] {e["role"]} "{e["name"]}"' + (f' -> {e["href"]}' if e["href"] else "")
             for e in driver.elements()]
+    if not driver.url():
+        return "No page open yet."
+    hints = getattr(driver, "drag_hints", lambda: [])()
     return (f"URL: {driver.url()}\nElements:\n" + "\n".join(rows[:120])
-            + "\nPage text:\n" + driver.text()[:2000]) if driver.url() else "No page open yet."
+            + ("\nDrag targets:\n" + "\n".join(hints) if hints else "")
+            + "\nPage text:\n" + driver.text()[:2000])
 
 
 def _llm(provider: Provider, messages: list, tools: list | None, tracer: Tracer) -> Any:
@@ -419,6 +462,17 @@ def learn(prompt: str, *, driver: Any, provider: Provider, domains: list[str], t
                     driver.act(op, el["ref"], args.get("text"))
                     extra = {"param": param_for(el, str(args["text"]))} if op == "type" else {}
                     add(op, el=el, on=on, expect=driver.url(), gated=bool(why), **extra)
+                elif call.name == "drag":
+                    spec = {k: args[k] for k in DRAG_KEYS if args.get(k) not in (None, "")}
+                    on = driver.url()
+                    if not gate(parametrize(drag_label(spec), values), DRAG_WHY,
+                                urlsplit(on).hostname or "", origin, tracer, approve):
+                        add("drag", drag=spec, on=on, expect=on, gated=True)
+                        res.status = "waiting-approval"
+                        res.output = f"Stopped before {drag_label(spec)}. Nothing was dragged."
+                        break
+                    driver.drag(**spec)
+                    add("drag", drag=spec, on=on, expect=driver.url(), gated=True)
                 elif call.name == "extract":
                     ref = args.get("ref")
                     el = next((e for e in driver.elements() if e["ref"] == ref), None)
@@ -453,6 +507,9 @@ def learn(prompt: str, *, driver: Any, provider: Provider, domains: list[str], t
                 el = raw["el"]
                 step.update(role=el["role"], name=parametrize(el["name"], values),
                             selectors=selectors_for(el, values))
+            if "drag" in raw:
+                step["drag"] = {k: parametrize(v, values) if isinstance(v, str) else v
+                                for k, v in raw["drag"].items()}
             if "url" in raw:
                 step["url"] = parametrize(safe_url(raw["url"]), values)
             for key, target in (("on", "on"), ("expect", "expect")):
@@ -622,6 +679,19 @@ def replay(playbook: dict, *, driver: Any, tracer: Tracer, params: dict[str, str
                             res.output = f"Karen gate: {why}."
                             break
                         driver.open(url)
+                    elif op == "drag":  # always gated, never repaired by a model
+                        if step.get("on") and not url_matches(driver.url(), step["on"], params):
+                            raise StepFailed(f"step {i + 1}: expected page {step['on']}, "
+                                             f"got {url_pattern(driver.url())}")
+                        spec = {k: fill(v, params) if isinstance(v, str) else v
+                                for k, v in step["drag"].items() if k in DRAG_KEYS}
+                        if not gate(drag_label(step["drag"]), DRAG_WHY,
+                                    urlsplit(driver.url()).hostname or "", origin, tracer, approve):
+                            res.status = "waiting-approval"
+                            res.output = (f"Stopped before {drag_label(step['drag'])}. "
+                                          "Nothing was dragged.")
+                            break
+                        driver.drag(**spec)
                     else:
                         if step.get("on") and not url_matches(driver.url(), step["on"], params):
                             raise StepFailed(f"step {i + 1}: expected page {step['on']}, "
