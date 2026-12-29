@@ -12,6 +12,15 @@ task -> 1. script      known checks run in Python                      0 tokens
 
 Anything can be the front door (Grok Bot, a script, the built-in console): it only has to add a task to the bus. Claude is reached through your signed-in Claude Code CLI (a campus plan works, no API key) or an Anthropic key.
 
+## Features
+
+- **Harness and task bus.** Jarvis queues tasks, workers (Klaus, DumE, Edith) run them, and every result is recorded in an append-only log. `./cadre` is the console for it.
+- **3-tier token router.** Tier 0 is a script or cached answer with no model, tier 1 a cheap model, tier 2 Claude, used for builds or when a check rejects the cheap answer.
+- **OTel trace spine and replay.** Runs and queued tasks write OpenTelemetry-style spans you can list, show, diff, export as OTLP/JSON and replay offline.
+- **Learned browser playbooks.** Do a website task once with a model; repeats run from the saved playbook with 0 model tokens.
+- **Shared-Chrome tab pool.** Browser sessions in one process share one browser, each in its own isolated context.
+- **Karen gate.** Email, spending, deleting and publishing are held for you, and web or email content cannot trigger them.
+
 ## Quick start
 
 You need Linux or macOS (Windows users: [WSL](https://learn.microsoft.com/windows/wsl/install)), Git, and Python 3.11 or newer.
@@ -21,7 +30,7 @@ git clone https://github.com/k21december/cadre.git && cd cadre && ./setup.sh
 ./cadre
 ```
 
-A bare `./cadre` opens the Task Bus Console. It says which models it found, then takes one task per line:
+A bare `./cadre` lists the ready-made workflows and recent runs, then opens the Task Bus Console. The console says which models it found and takes one task per line (`./cadre console` opens it without the list):
 
 ```
 task> 23 * 19
@@ -134,13 +143,13 @@ Workflow runs, `./cadre run` and `chat`, and queued tasks write spans to `.cadre
 ```
 
 Model calls made inside Klaus browser tasks and Edith builds are not in these spans yet.
-An identical model request within 24 hours is answered from a local cache (`CADRE_NO_CACHE=1` turns it off for `run` and `chat`).
+An unchanged repeat of a `run` or `chat` request is answered from a local cache while the files it used are unchanged (`CADRE_NO_CACHE=1` turns that off). Workflow model calls reuse identical requests for 24 hours.
 
 ## Everyday commands
 
 | Command | What it does |
 |---|---|
-| `./cadre` | Open the Task Bus Console |
+| `./cadre` | List workflows and recent runs, then open the Task Bus Console |
 | `./cadre run "Summarize: ..."` | Run a task and print the result |
 | `./cadre script --input data.csv -- python3 report.py` | Run a script once; replay its output while its inputs are unchanged |
 | `./cadre bench` | Run the offline token benchmark |

@@ -4,13 +4,22 @@ on:
   push:
   pull_request:
 
+# Runs for the same ref and event wait their turn. Nothing running or queued is cancelled:
+# without `queue: max`, GitHub drops an older pending run when a newer one arrives.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   klaus:
     # One job runs the same gate as `make check` locally: lint, tests,
     # mock eval gate, console build, smoke tests, Docker checks, secret scan.
     # Pinned: Playwright 1.59 has no Chromium build for ubuntu-26.04.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
+
       run:
         working-directory: klaus
     steps:
@@ -34,6 +43,7 @@ jobs:
   # Jarvis, Karen, Edith and DumE: fake engines and webhooks, no keys.
   agents:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,6 +58,7 @@ jobs:
 
   quickstart:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,6 +68,7 @@ jobs:
 
   setup:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -89,7 +101,7 @@ jobs:
   fresh-install:
     name: fresh-install (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

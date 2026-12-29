@@ -216,7 +216,7 @@ class Bus:
             return None
 
         if worker == "dume":
-            cheap = self.without_model(task, goal, tracer)
+            cheap = self.without_model(task, goal)
             if cheap:
                 return cheap
             cmd = [sys.executable, str(ROOT / "dume" / "dume.py"), "--", goal]
@@ -252,13 +252,13 @@ class Bus:
         """Is a high-priority task still queued? Read fresh: tasks can arrive during a run."""
         return any(t["status"] == "queued" and t.get("priority") == "high" for t in self.state())
 
-    def without_model(self, task: dict, goal: str, tracer: Tracer | None = None) -> dict | None:
+    def without_model(self, task: dict, goal: str) -> dict | None:
         """Finish a DumE task with a script or an unchanged cached answer: 0 model tokens."""
         lib = _token_lib()
-        decision = lib["route"](goal, origin=task.get("origin", "user"), tracer=tracer)
+        decision = lib["route"](goal, origin=task.get("origin", "user"))
         if decision.tier == 0 and decision.handler:
             try:
-                out = lib["execute_tier0"](decision, goal, workdir=ROOT, tracer=tracer)
+                out = lib["execute_tier0"](decision, goal, workdir=ROOT)
             except (OSError, ValueError, SyntaxError, ZeroDivisionError, OverflowError):
                 return None
             hit = False
