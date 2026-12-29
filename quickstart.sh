@@ -66,8 +66,9 @@ fi
 cat <<'NEXT'
 
 Next steps:
-  klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
-  klaus/.venv/bin/python jarvis/bus.py add dume "Label this: the nightly build failed"
-  klaus/.venv/bin/python jarvis/bus.py run
-  klaus/.venv/bin/python jarvis/bus.py list
+  ./cadre run "What is 17 * 23?"
+  ./cadre chat --provider offline "Triage: the nightly build failed"
+  ./cadre --help
+
+Run ./setup.sh to finish configuring Cadre, or read MANUAL.md.
 NEXT

@@ -15,3 +15,5 @@ secrets.env
 /.claude/
 edith/services.conf
 /.cadre/
+# Learned browser workflows are yours, not the repo's.
+/workflows/learned/

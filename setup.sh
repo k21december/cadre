@@ -108,7 +108,7 @@ command -v "$BASE" >/dev/null 2>&1 || python_fail "Python not found: $BASE"
 echo "  Git and Python found."
 
 echo
-echo "== 2/5  Install Klaus =="
+echo "== 2/5  Install Cadre and its dependencies =="
 if [ ! -d "$VENV" ]; then
   echo "Creating virtual environment in klaus/.venv ..."
   "$BASE" -m venv "$VENV" || fail "Could not create a virtual environment. On Debian/Ubuntu, install python3-venv."
@@ -142,7 +142,7 @@ else
 fi
 
 echo
-echo "== 3/5  Configure Jarvis, Edith, Karen and DumE =="
+echo "== 3/5  Create local settings =="
 "$PY" "$ROOT/scripts/setup_config.py" init
 
 echo
@@ -156,6 +156,7 @@ ask_secret() {
 }
 
 if [ "$INTERACTIVE" = 1 ]; then
+  echo "No API key is required to try Cadre offline."
   echo "Press Enter to skip any optional step. Skipping keeps anything already saved."
   ask_secret "OpenAI API key (hidden, Enter to skip): "
   if [ -n "$SECRET" ]; then
@@ -165,7 +166,7 @@ if [ "$INTERACTIVE" = 1 ]; then
   fi
   SECRET=""
 
-  echo "DumE does bulk triage and routine work on a free or cheap OpenAI-compatible model."
+  echo "Optional: connect another AI service or a local model (OpenAI-compatible)."
   echo "  NVIDIA Nemotron: https://integrate.api.nvidia.com/v1   Local Ollama: http://localhost:11434/v1"
   DUME_URL=""
   printf '%s' "DumE endpoint URL (Enter to skip): "
@@ -199,55 +200,19 @@ else
   echo "  Using saved account settings or offline defaults; no new keys or browser downloads."
 fi
 
-if command -v claude >/dev/null 2>&1; then
-  echo "  Edith: Claude Code found; ready to use."
-  if [ "$INTERACTIVE" = 1 ]; then
-    LOGIN=""
-    printf '%s' "Sign in to Claude Code now? [y/N] (skip if already signed in): "
-    IFS= read -r LOGIN || LOGIN=""
-    case "$LOGIN" in
-      y|Y|yes|YES|Yes)
-        if ! claude auth login; then
-          echo "  Claude Code sign-in did not finish. Run 'claude auth login' later."
-        fi
-        ;;
-    esac
-  fi
-else
-  echo "  Edith: Claude Code is not installed. The rest of Cadre still works."
-  echo "    Install: curl -fsSL https://claude.ai/install.sh | bash"
-  echo "    Sign in: claude auth login   (or run 'claude' and follow the prompts)"
-fi
-
-printf '\n'
-echo "Jarvis: give Grok Bot access to this machine, then paste this into its instructions."
-echo "Full instructions: $ROOT/jarvis/README.md"
-echo "Main prompt:       $ROOT/jarvis/routines/jarvis.md"
-printf -v ROOT_Q '%q' "$ROOT"
-BUS_ENV=""
-if [ -n "${CADRE_BUS_DIR:-}" ]; then
-  case "$CADRE_BUS_DIR" in
-    /*) BUS_ABS="$CADRE_BUS_DIR" ;;
-    *) BUS_ABS="$ROOT/$CADRE_BUS_DIR" ;;
+if [ "$INTERACTIVE" = 1 ] && command -v claude >/dev/null 2>&1; then
+  LOGIN=""
+  printf '%s' "Optional: sign in to Claude Code for background software builds? [y/N]: "
+  IFS= read -r LOGIN || LOGIN=""
+  case "$LOGIN" in
+    y|Y|yes|YES|Yes)
+      if ! claude auth login; then
+        echo "  Claude Code sign-in did not finish. Run 'claude auth login' later."
+      fi
+      ;;
   esac
-  printf -v BUS_Q '%q' "$BUS_ABS"
-  BUS_ENV="CADRE_BUS_DIR=$BUS_Q "
 fi
-cat <<SNIPPET
------ paste into Grok Bot -----
-You are Jarvis, the front door and orchestrator for Cadre.
-Split each request into tasks: Edith for builds and code changes, Klaus for browser and tool work, DumE for bulk triage and routine chores.
-Give urgent work --priority high; lower-priority Edith builds wait for it.
-Run commands from $ROOT_Q:
-  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add klaus "Describe the task"
-  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add edith "Describe the build" --project my-build
-  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py add dume "Describe the chore"
-  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py run
-  ${BUS_ENV}klaus/.venv/bin/python jarvis/bus.py list
-Mark email, spending, deletion and publishing with --action email, spend, delete or publish.
-Never approve risky actions yourself. Start paid Edith builds (--start-builds) only when I ask.
------ end -----
-SNIPPET
+echo "  Other providers: Anthropic, NVIDIA, OpenRouter and local Ollama. See MANUAL.md."
 
 echo
 echo "== 5/5  Verify the installation =="
@@ -256,13 +221,75 @@ echo
 echo "== Installed configuration =="
 "$PY" "$ROOT/scripts/setup_config.py" verify
 
+"$PY" - "$ROOT" "$TMP" <<'CLICHECK'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+root, tmp = Path(sys.argv[1]), Path(sys.argv[2])
+cli = root / "cadre"
+if not cli.is_file() or not os.access(cli, os.X_OK):
+    raise SystemExit("Cadre setup: ./cadre is missing or not executable. Restore it with: chmod +x cadre")
+
+env = dict(os.environ)
+env.update({
+    "CADRE_PROVIDER": "offline",
+    "CADRE_BUS_DIR": str(tmp / "cli-bus"),
+    "CADRE_TRACE_FILE": str(tmp / "cli-traces.jsonl"),
+    "PYTHONDONTWRITEBYTECODE": "1",
+})
+
+def check(*args, raw=False):
+    command = [str(cli)] + ([] if raw else ["--json"]) + list(args)
+    try:
+        result = subprocess.run(command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                                text=True, capture_output=True, timeout=60)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}")
+        return result.stdout if raw else json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"Cadre setup: ./cadre {' '.join(args)} failed: {exc}")
+
+check("--help", raw=True)
+routed = check("route", "What is 17 * 23?")
+result = check("run", "What is 17 * 23?")
+if routed.get("tier") != 0 or result.get("status") != "done" or result.get("output") != "391":
+    raise SystemExit("Cadre setup: ./cadre did not return the expected calculation result.")
+chat = check("chat", "--provider", "offline", "Triage: nightly build failed")
+if chat.get("status") != "done":
+    raise SystemExit("Cadre setup: ./cadre offline chat check failed.")
+check("plugins", "list")
+check("trace", "stats")
+check("trace", "replay")
+check("sandbox", "check")
+check("workflows", "run", "applications")
+print("  PASS     Cadre command line: offline tasks, integrations, history and isolation check")
+CLICHECK
+
 echo
-echo "Cadre setup is complete. Start using it from this folder:"
+echo "== Models Cadre can use =="
+"$PY" - "$ROOT" <<'DETECT'
+import sys
+sys.path.insert(0, sys.argv[1])
+from cli.console import describe_backends
+from runtime.providers import detect_backends
+print("  " + describe_backends(detect_backends()))
+DETECT
+
+echo
 cat <<'NEXT'
-  klaus/.venv/bin/python jarvis/bus.py add klaus "What is 17 * 23?"
-  klaus/.venv/bin/python jarvis/bus.py add dume "Label this: the nightly build failed"
-  klaus/.venv/bin/python jarvis/bus.py run
-  klaus/.venv/bin/python jarvis/bus.py list
+Cadre setup is complete.
+
+Next steps:
+  ./cadre                                Workflows, recent traces, then the task console
+  ./cadre workflows run pr-review
+  ./cadre run "What is 17 * 23?"
+  ./cadre chat --provider offline "Triage: the nightly build failed"
+  ./cadre chat
+  ./cadre --help
+
+To connect an AI model, see MANUAL.md. Use ./cadre chat --provider offline
+to stay offline even after connecting a model.
 NEXT
-echo
-echo "For a live AI model, add --planner openai to the run command. Guide: MANUAL.md"

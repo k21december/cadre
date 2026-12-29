@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Top-level executable launcher for the Cadre CLI."""
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+if __name__ == "__main__":
+    venv = ROOT / "klaus" / ".venv"
+    python = venv / "bin" / "python"
+    if python.is_file() and os.access(str(python), os.X_OK):
+        if Path(sys.prefix).resolve() != venv.resolve():
+            os.execv(str(python), [str(python), str(ROOT / "cadre")] + sys.argv[1:])
+    if sys.version_info < (3, 11):
+        sys.exit("Cadre requires Python 3.11 or newer. Run ./setup.sh for installation instructions.")
+    sys.path.insert(0, str(ROOT))
+    from cli.cadre_cli import main
+    raise SystemExit(main())

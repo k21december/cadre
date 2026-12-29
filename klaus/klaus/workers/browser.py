@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -39,11 +40,14 @@ from urllib.parse import urljoin, urlsplit
 from klaus.core.config import config
 from klaus.core.schema import NO_ARGS, STR, args, with_scopes
 from klaus.workers.base import Worker
+from klaus.workers.browser_pool import tabs
 
 log = logging.getLogger(__name__)
 
 VIEW_CHARS = 3500
 EXTRACT_CHARS = 4000
+QUIET_MS = 40          # no DOM changes for this long = the page has reacted to a click
+SETTLE_CAP_MS = 3_000  # longest a click waits for the requests it started
 # shortcut: English words only; a site that labels checkout in another
 # language gets through the purchase check (the POST guard still holds).
 PURCHASE = re.compile(
@@ -134,6 +138,34 @@ el => {
 """
 
 
+# Resolves once the DOM has been unchanged for `quiet` ms (or after `cap` ms).
+_QUIET_JS = r"""
+([quiet, cap]) => new Promise(resolve => {
+  let timer = setTimeout(done, quiet);
+  const limit = setTimeout(done, cap);
+  const seen = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, quiet); });
+  seen.observe(document, {subtree: true, childList: true, attributes: true, characterData: true});
+  function done() { clearTimeout(timer); clearTimeout(limit); seen.disconnect(); resolve(); }
+})
+"""
+
+# What a press or release at (x, y) would really act on: through shadow roots, up to
+# the control it belongs to (a label stands for its control).
+_AT_JS = r"""
+([x, y]) => {
+  let el = document.elementFromPoint(x, y);
+  while (el && el.shadowRoot) {
+    const inner = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el) break;
+    el = inner;
+  }
+  if (!el) return null;
+  const control = el.closest('a[href],button,input,select,textarea,[role=button],[role=link],summary,label');
+  return (control && control.tagName === 'LABEL' ? control.control : control) || el;
+}
+"""
+
+
 def allowed_domains() -> list[str]:
     """``BROWSER_ALLOWED_DOMAINS`` as a list; empty when unset (deny all)."""
     raw = config.get("BROWSER_ALLOWED_DOMAINS") or ""
@@ -150,7 +182,7 @@ def domain_allowed(url: str, allowed: list[str]) -> bool:
 
 
 class BrowserWorker(Worker):
-    """One headless Chromium context, driven by element numbers.
+    """One headless Chromium context (a tab on the shared browser), driven by element numbers.
 
     ``sites`` serves pages from ``<sites>/<host>/<path>`` instead of the
     network (the eval suite's offline websites); allowed domains and the
@@ -162,7 +194,8 @@ class BrowserWorker(Worker):
     def __init__(self, allowed: list[str] | None = None, sites: Path | None = None) -> None:
         self._allowed = allowed
         self._sites = Path(sites).resolve() if sites else None
-        self._pw = self._browser = self._page = None
+        self._context = self._page = None
+        self._inflight: set[Any] = set()   # requests not yet answered
         self._submitting = False
         self._lock = threading.Lock()
         self.blocked: list[str] = []      # requests the network guard aborted
@@ -198,6 +231,10 @@ class BrowserWorker(Worker):
             "extract": "Return the full text of the page, or of element ref, beyond what the "
                        "view shows. Parameters: ref (str, optional).",
             "back": "Go back to the previous page. No parameters.",
+            "drag": "Drag and drop: give source and target (CSS selectors matching one "
+                    "element each, or numbers from the view), or viewport coordinates x, y, "
+                    "to_x, to_y. Never onto buttons that submit, buy or pay. Parameters: "
+                    "source (str), target (str), or x, y, to_x, to_y (numbers).",
             "submit": "Submit the form that element ref belongs to. Needs the owner's "
                       "approval; never for logins or purchases. Parameters: ref (str).",
             "close": "Close the browser. No parameters.",
@@ -213,6 +250,8 @@ class BrowserWorker(Worker):
             "scroll": args(direction={"type": "string", "enum": ["down", "up"]}),
             "extract": args(ref=ref),
             "back": NO_ARGS,
+            "drag": args(source=ref, target=ref, x={"type": "number"}, y={"type": "number"},
+                         to_x={"type": "number"}, to_y={"type": "number"}),
             "submit": args(("ref",), ref=ref),
             "close": NO_ARGS,
         }, {
@@ -225,6 +264,7 @@ class BrowserWorker(Worker):
             "scroll": ("read", "external"),
             "extract": ("read", "external"),
             "back": ("read", "external"),
+            "drag": ("read", "external"),     # same reach as click: non-GET stays blocked
             "submit": ("write", "external"),  # -> owner approval (policy.approval_reason)
             "close": ("read",),
         })
@@ -242,29 +282,31 @@ class BrowserWorker(Worker):
 
     def _ensure_page(self):
         if self._page is not None:
-            return self._page
-        from playwright.sync_api import sync_playwright
-
-        self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(headless=True)
-        # Fresh context: no profile, no cookies, so no saved logins.
-        context = self._browser.new_context(
-            viewport={"width": 1280, "height": 800}, service_workers="block",
-            accept_downloads=False, java_script_enabled=True)
+            if not self._page.is_closed():
+                return self._page
+            self.close()  # the shared browser died or the tab was closed: start over
+        # BROWSER_CHANNEL=chrome uses an installed Chrome instead of Playwright's Chromium.
+        # A fresh context per worker: no profile, no cookies, so no saved logins.
         # shortcut: WebSockets bypass context.route; fixture sites use none.
         # Add context.route_web_socket if a real allowed site needs them.
-        context.route("**/*", self._guard)
-        self._page = context.new_page()
+        self._context, self._page = tabs.open_tab(
+            self._guard, channel=config.get("BROWSER_CHANNEL") or None,
+            viewport={"width": 1280, "height": 800}, service_workers="block",
+            accept_downloads=False, java_script_enabled=True)
+        inflight = self._inflight = set()
+        # lambdas: Playwright cannot attach to a builtin method like set.add
+        self._page.on("request", lambda r: inflight.add(r))
+        self._page.on("requestfinished", lambda r: inflight.discard(r))
+        self._page.on("requestfailed", lambda r: inflight.discard(r))
         return self._page
 
     def close(self) -> None:
-        for obj in (self._browser, self._pw):
-            try:
-                if obj is not None:
-                    obj.close() if obj is self._browser else obj.stop()
-            except Exception:
-                log.exception("browser close failed")
-        self._pw = self._browser = self._page = None
+        try:
+            if self._context is not None:
+                tabs.close_tab(self._context)
+        except Exception:
+            log.exception("browser close failed")
+        self._context = self._page = None
 
     def _guard(self, route) -> None:
         request = route.request
@@ -328,6 +370,28 @@ class BrowserWorker(Worker):
         except Exception:
             pass  # a page that keeps polling is still usable
 
+    def _settle_action(self, before: set[Any]) -> None:
+        """After a click or drag: wait for the requests it started and a quiet DOM.
+
+        Not ``networkidle``: a page that polls never goes idle, so every click there
+        took the whole timeout. ``before`` is what was already in flight.
+        shortcut: content drawn by a timer more than QUIET_MS later, with no request
+        in between, shows up on the next ``read``.
+        """
+        page = self._page
+        deadline = time.monotonic() + SETTLE_CAP_MS / 1000
+        while time.monotonic() < deadline:
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=10_000)
+                page.evaluate(_QUIET_JS, [QUIET_MS, 500])
+                if not (self._inflight.copy() - before):
+                    return
+                page.wait_for_timeout(10)
+            except Exception:  # navigating: the old document went away mid-check
+                if page.is_closed():
+                    return
+                time.sleep(0.01)
+
     # -- actions ----------------------------------------------------------
 
     def run(self, action: str, **kwargs: Any) -> str:
@@ -335,7 +399,7 @@ class BrowserWorker(Worker):
         with self._lock:
             return getattr(self, f"_do_{action}")(**kwargs)
 
-    def _do_open(self, url: str) -> str:
+    def _do_open(self, url: str, clicked: bool = False) -> str:
         url = url.strip()
         current = self._page.url if self._page is not None else ""
         if url.startswith("/") and current.startswith("http"):
@@ -346,8 +410,12 @@ class BrowserWorker(Worker):
             self._refuse("domain", f"{urlsplit(url).hostname or url} is not an allowed domain "
                          f"(allowed: {', '.join(self.allowed) or 'none'}).")
         page = self._ensure_page()
+        before = self._inflight.copy()
         response = page.goto(url, timeout=15_000, wait_until="domcontentloaded")
-        self._settle()
+        if clicked:  # a followed link settles like any other click
+            self._settle_action(before)
+        else:
+            self._settle()
         status = response.status if response else "unknown"
         return self._view(f"HTTP {status}")
 
@@ -369,9 +437,78 @@ class BrowserWorker(Worker):
             if not domain_allowed(target, self.allowed):
                 self._refuse("domain", f"link goes to {urlsplit(target).hostname}, "
                              "which is not an allowed domain.")
+        before = self._inflight.copy()
         handle.click(timeout=5_000)
-        self._settle()
+        self._settle_action(before)
         return self._view()
+
+    def _do_drag(self, source: Any = None, target: Any = None, x: float | None = None,
+                 y: float | None = None, to_x: float | None = None,
+                 to_y: float | None = None) -> str:
+        page = self._ensure_page()
+        points = (x, y, to_x, to_y)
+        by_element = source not in (None, "") and target not in (None, "")
+        if by_element == all(v is not None for v in points) or (
+                by_element and any(v is not None for v in points)) or (
+                not by_element and (source or target)):
+            raise ValueError("drag needs source and target, or x, y, to_x and to_y.")
+        if by_element:
+            ends = [self._locate(source), self._locate(target)]
+            for handle in ends:
+                handle.scroll_into_view_if_needed(timeout=5_000)
+            boxes = [handle.bounding_box() for handle in ends]  # after both scrolls
+            if not all(boxes):
+                raise ValueError("source or target is not visible.")
+            x, y, to_x, to_y = (v for b in boxes
+                                for v in (b["x"] + b["width"] / 2, b["y"] + b["height"] / 2))
+            for handle in ends:
+                self._check_drag(handle)
+        # Check what is really under both points (an overlay may cover the named element):
+        # a press and release on one control is a click, so the click rules apply.
+        for px, py in ((x, y), (to_x, to_y)):
+            handle = page.evaluate_handle(_AT_JS, [px, py]).as_element()
+            if handle is None:
+                raise ValueError(f"({px:.0f}, {py:.0f}) is outside the visible page.")
+            self._check_drag(handle)
+        before = self._inflight.copy()
+        page.mouse.move(x, y)
+        page.mouse.down()
+        try:
+            page.mouse.move(to_x, to_y, steps=10)
+        finally:
+            page.mouse.up()
+        self._settle_action(before)
+        return self._view("Dragged.")
+
+    def _locate(self, where: Any):
+        """An element number from the view, or a CSS selector matching exactly one element."""
+        text = str(where).strip()
+        if re.fullmatch(r"\[?\d+\]?", text):
+            return self._element(text)[0]
+        found = self._page.query_selector_all(text)
+        if len(found) != 1:
+            raise LookupError(f"selector {text!r} matches {len(found)} elements; need exactly one.")
+        return found[0]
+
+    def _check_drag(self, handle: Any) -> None:
+        info = handle.evaluate(_INFO_JS)
+        if info["tag"] in ("IFRAME", "FRAME"):
+            raise PermissionError("blocked: cannot check what is inside a frame.")
+        # A big container's text is the whole page; judge controls and small targets.
+        if info["tag"] in ("BODY", "HTML") or len(info["text"]) >= 200:
+            info = {**info, "text": ""}
+        if _purchase(info):
+            self._refuse("purchase", "this drag touches a purchase (buy/checkout/pay).")
+        if info["secret"] or info["loginForm"]:
+            self._refuse("login", "this is a login or payment form. Klaus never logs in.")
+        if info["submits"]:
+            raise PermissionError("blocked: this drag touches a button that submits a form. "
+                                  "Use browser.submit, which asks the owner first.")
+        if info["href"] and not info["href"].startswith(("#", "javascript:")):
+            target = self._page.evaluate("h => new URL(h, location.href).href", info["href"])
+            if not domain_allowed(target, self.allowed):
+                self._refuse("domain", f"link goes to {urlsplit(target).hostname}, "
+                             "which is not an allowed domain.")
 
     def _do_type(self, ref: Any, text: str) -> str:
         handle, info = self._element(ref)

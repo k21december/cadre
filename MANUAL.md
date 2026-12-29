@@ -1,14 +1,22 @@
 # Cadre manual
 
-This guide shows how to try Cadre and then use it for real work. You only need a terminal (the app where you type commands).
+This guide shows how to try Cadre and then use it for real work. You only need a terminal (the app where you type commands). Cadre works on its own through the `./cadre` command.
 
-Cadre has five helpers:
+For queued work, Cadre has five assistants:
 
-- **Jarvis** is the front door. It splits your request into tasks and puts them in a to-do list.
+- **Jarvis** organizes requests into a to-do list.
 - **Klaus** uses tools and a web browser to answer questions and do tasks.
-- **Edith** uses Claude Code to build software, with a spending limit.
-- **DumE** does bulk sorting and routine chores on a free or cheap model, so Claude Code is saved for real builds.
-- **Karen** is a separate safety checker. She follows fixed rules and holds risky actions for you.
+- **Edith** builds software, with a spending limit. Queued Edith builds use the optional Claude Code integration.
+- **DumE** sorts and summarizes text using a free or low-cost model.
+- **Karen** checks fixed safety rules and holds sensitive actions for you.
+
+## Task Bus Console and tokens
+
+Run `./cadre` with no arguments. Each line you type is recorded on the task bus and answered by the cheapest path: a script, the cache, a cheap model, or Claude if Karen's check rejects the cheap answer. The line under each answer shows the tier, tokens used and estimated tokens saved. `./cadre trace stats` shows the totals.
+
+- Signed-in Claude Code (`claude auth login`) is detected and needs no API key. Using it counts against your plan. Set `CADRE_NO_CLAUDE=1` to leave it out, or `CADRE_PROVIDER=offline` to use no model.
+- Any OpenAI-compatible endpoint works: `export OPENAI_API_KEY=... OPENAI_API_BASE=https://your-endpoint/v1 OPENAI_MODEL=...`.
+- On the bus, `python3 jarvis/bus.py run` answers DumE tasks by script or cache when it can. It escalates a rejected answer to Claude only with `--start-builds`.
 
 ## 1. What you need
 
@@ -26,10 +34,10 @@ git --version
 python3 --version
 ```
 
-Optional, only for real use:
+Optional, for live AI and additional features:
 
 - **A free or cheap OpenAI-compatible endpoint** for DumE, such as NVIDIA Nemotron (needs a key) or Ollama on your own computer (no key).
-- **An OpenAI API key**, so Klaus can handle open-ended questions and browser tasks. OpenAI charges for this usage.
+- **An API key** from OpenAI, Anthropic, NVIDIA, or OpenRouter, or a local Ollama model, for open-ended questions with `./cadre`. Klaus browser tasks use OpenAI. Hosted providers may charge for usage.
 - **Claude Code**, installed and signed in, so Edith can build software and Karen can review drafts. Edith is designed for Linux with `cron` and `tmux`.
 - **Grok Bot**, if you want to talk to Jarvis in chat instead of typing commands.
 
@@ -46,9 +54,9 @@ The wizard asks for:
 1. **An OpenAI API key** (optional). The key is hidden while you type and saved in `klaus/.env`, a private file that Git ignores.
 2. **A DumE endpoint** (optional): the URL, model name and key. They are saved in `dume/.env`, a private file that Git ignores. Without them, DumE runs offline.
 3. **Chromium**, the browser Klaus uses. Type `y` to install it, or press Enter to skip it.
-4. **Claude Code sign-in**, if Claude Code is already installed. If it isn't, the wizard shows how to install it.
+4. **Claude Code sign-in** (optional), only if Claude Code is already installed and you want queued software builds.
 
-It then shows the instructions to paste into Grok Bot if you want to use Jarvis from chat.
+You can connect Grok Bot later by following the optional instructions below.
 
 At the end, the wizard runs a free demo:
 
@@ -57,11 +65,97 @@ At the end, the wizard runs a free demo:
 3. **Karen safety gate:** The four risky tasks are marked **HELD**. Nothing was sent, bought, deleted or published. You'll also see examples of actions that are approved, blocked or denied.
 4. **Mock-tool evaluation and trace replay:** Klaus runs five practice tasks with pretend tools and records each step.
 
+Setup also checks that `./cadre` can run an offline calculation, return a demo response, list integrations, and replay recorded history.
+
 When you see **Cadre setup is complete**, everything is installed. The demo deletes its temporary files afterward. Run `./setup.sh` again to add or change a key; it keeps your existing settings and tasks unless you replace them.
 
 To install without questions, run `./setup.sh --non-interactive` (or `./setup.sh --yes`). To run only the offline demo without changing your settings, run `./quickstart.sh`.
 
-## 3. Use it for real work
+## 3. Use Cadre from the command line
+
+Run these commands from the `cadre` folder.
+
+### Try it offline
+
+```bash
+./cadre route "What is 17 * 23?"
+./cadre run "What is 17 * 23?"
+./cadre chat --provider offline "Triage: the nightly build failed"
+```
+
+`route` shows how Cadre would handle a task. `run` performs it. `chat` without a question starts an interactive conversation; type `exit` to leave.
+
+Offline mode does not call an AI service. It can perform simple local tasks and returns keyword-based demo responses for other requests. Add `--provider offline` whenever you want to make sure a command stays offline.
+
+### Connect a live AI model
+
+Choose one provider. Replace the example key with your own.
+
+| Provider | Terminal settings | Change the model |
+|---|---|---|
+| OpenAI | `export OPENAI_API_KEY="your-api-key"` | `export OPENAI_MODEL="gpt-4o-mini"` |
+| Anthropic | `export ANTHROPIC_API_KEY="your-api-key"` | `export ANTHROPIC_MODEL="your-model-name"` |
+| NVIDIA | `export NVIDIA_API_KEY="your-api-key"` | `export NVIDIA_MODEL="your-model-name"` |
+| OpenRouter | `export OPENROUTER_API_KEY="your-api-key"` | `export OPENROUTER_MODEL="openai/gpt-4o-mini"` |
+| Ollama (local) | `export OLLAMA_API_BASE="http://localhost:11434/v1"` | `export OLLAMA_MODEL="llama3.1"` |
+
+For Ollama, start the Ollama application and download the model first, for example `ollama pull llama3.1`. The address must include `/v1`.
+
+These `export` commands last only for the current terminal session. To save an OpenAI key or a compatible endpoint, run `./setup.sh` again. Cadre saves those settings in private files that Git ignores.
+
+If you configure more than one provider through environment variables, Cadre checks NVIDIA first, then Anthropic, OpenAI, OpenRouter, and Ollama. For complex tasks, Anthropic takes priority over NVIDIA when both are set. Choose a provider explicitly with `--provider`, or set `CADRE_PROVIDER` for the whole session:
+
+```bash
+./cadre run --provider openai --model gpt-4o-mini "Explain what a unit test is"
+./cadre run --budget 0.25 "Summarize the benefits of automated tests"
+```
+
+Environment settings take precedence over settings saved by setup. If you saved both an OpenAI key and another endpoint during setup, the command line uses the saved OpenAI key; the other endpoint remains available to DumE's queued tasks.
+
+Hosted providers may charge for usage. Cadre stops before making another model call when the estimated cost reaches the per-run limit (default `--budget 0.50`). The last call can take the total slightly over that limit, and estimates may differ from your provider's bill.
+
+The built-in command-line assistant can read ordinary files in the Cadre folder, list files, calculate, and check Git status. It does not read private configuration files. For browser tasks or software builds that change files, use the queued assistants described below.
+
+### Queue tasks and review approvals
+
+```bash
+./cadre run --bus "Triage: the nightly build failed"
+klaus/.venv/bin/python jarvis/bus.py run
+./cadre status
+```
+
+Mark sensitive queued tasks with an action, such as `--action email`, `spend`, `delete`, or `publish`. If a request came from a web page or an email, add `--origin web` or `--origin email`.
+
+`./cadre approve TASK_ID` records your approval of a queued task, and `./cadre deny TASK_ID` records a denial. Approving a sensitive task does not carry out that action; review it and perform it yourself.
+
+### Integrations and history
+
+```bash
+./cadre plugins list
+./cadre plugins detect
+./cadre plugins match "Check my Gmail inbox"
+./cadre trace stats
+./cadre trace replay
+./cadre sandbox check
+```
+
+The integration list starts with examples from `plugins.example.json`. To customize it, copy that file to `.cadre/plugins.json`. This list helps Cadre choose relevant integrations; declaring an integration does not sign in to or connect to that service.
+
+Task history is stored locally in `.cadre/traces.jsonl`. It can contain parts of your tasks and results, so review it before sharing. Replaying history does not repeat the original actions.
+
+Container isolation is optional. `./cadre sandbox check` reports whether Docker or Podman is available. See [SECURITY.md](SECURITY.md) for what is and isn't isolated.
+
+### Learn a website task
+
+```bash
+./cadre learn 'find "blue lamp" in the catalog' --url https://shop.example.com
+./cadre 'find "red chair" in the catalog'
+./cadre workflows run <name> --param p1="red chair"
+```
+
+`learn` needs a connected model and Klaus's browser (`./setup.sh` installs it). The replay needs no model unless the site changed. When Karen stops a run, nothing has been sent. See "Learned browser workflows" in the README for limits.
+
+## 4. Use queued assistants
 
 Run these commands from the `cadre` folder.
 
@@ -181,7 +275,7 @@ python3 edith/pipeline.py pgo unit-converter
 
 These list projects, show details, stop a build, and resume it. If a build reaches its spending limit, it pauses. To resume with a higher limit, use `python3 edith/pipeline.py pgo unit-converter 5` (here, $5).
 
-### Connect Jarvis to Grok Bot
+### Connect Jarvis to Grok Bot (optional)
 
 Give your Grok Bot access to the computer running Cadre, then paste these instructions into it, replacing `/path/to/cadre` with the full path shown by running `pwd` in the `cadre` folder:
 
@@ -189,7 +283,7 @@ Give your Grok Bot access to the computer running Cadre, then paste these instru
 
 For browser tasks, ask Grok Bot to use the direct Klaus command above. More details and an optional webhook connection are in [Jarvis's guide](jarvis/README.md).
 
-## 4. How Karen keeps things safe
+## 5. How Karen keeps things safe
 
 When you add a task, label risky actions:
 
@@ -235,7 +329,7 @@ python3 karen/council.py skip report-1
 
 Phone approvals are optional. To enable them, set your own private `ntfy_topic` and a `council_pin` in `config.json`, then run `python3 karen/council.py keepalive`. ntfy messages aren't encrypted, so keep the topic name private.
 
-## 5. Troubleshooting and replaying a run
+## 6. Troubleshooting and replaying a run
 
 | Problem | What to do |
 |---|---|
@@ -244,6 +338,9 @@ Phone approvals are optional. To enable them, set your own private `ntfy_topic` 
 | Permission denied | Run `bash setup.sh`. |
 | Dependency installation failed | Check your internet connection and run `./setup.sh` again. The script prints the installation error. |
 | No such file or directory | Go back to the `cadre` folder (`cd cadre`) and try again. |
+| `./cadre` prints `OFFLINE:` | No live model was selected. Set a provider as described in section 3, or run `./setup.sh` to save one. |
+| Model provider returned an HTTP error | Check the API key, model name, billing, and whether your account can use that model. |
+| `./cadre` cannot start | Run `./setup.sh` again. If the file is not executable, run `chmod +x cadre`. |
 | Klaus gives a limited answer | The offline demo only handles simple tasks. Set your OpenAI key and use `--planner openai`. |
 | "owner-only tool" | Browser and web tools need a direct Klaus run with `--owner`, as shown above. |
 | Browser won't start | Run `klaus/.venv/bin/python -m playwright install chromium`. On Linux, if system libraries are missing, use `klaus/.venv/bin/python -m playwright install --with-deps chromium`. |
@@ -254,6 +351,8 @@ Phone approvals are optional. To enable them, set your own private `ntfy_topic` 
 | A task failed | Run `klaus/.venv/bin/python jarvis/bus.py list` to see why. Fix the cause and add the task again. |
 
 ### See what happened during a run
+
+For tasks run with `./cadre`, use `./cadre trace stats` and `./cadre trace replay`. The following steps apply to Klaus.
 
 Klaus records each run as a **trace**: a step-by-step log of its plans and tool calls, saved in the OpenTelemetry format. Replaying a trace only shows what happened; it doesn't run the task again.
 
@@ -282,4 +381,10 @@ You can also replay a saved example:
 klaus/.venv/bin/klaus trace st01_multiply-r1 --dir klaus/results/traces/2026-12-14-all-openai-phase5-after2
 ```
 
-The quickstart demo deletes its own traces, so run a task from section 3 first if the folder is empty. Traces can contain the details of your tasks; check them before sharing.
+The quickstart demo deletes its own traces, so run a Klaus task from section 4 first if the folder is empty. Traces can contain the details of your tasks; check them before sharing.
+
+## 7. Update or remove Cadre
+
+To update, run `git pull` and then `./setup.sh` from the `cadre` folder. Setup keeps your existing settings.
+
+To remove Cadre, stop any running Cadre processes and delete the `cadre` folder. Back up anything you want to keep first, including `projects/`, `config.json`, and task history. If you installed the optional browser or built a container image, remove those separately if no other application uses them.

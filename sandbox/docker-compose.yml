@@ -1,0 +1,35 @@
+# Cadre v2 Isolated Backend Services
+# Frontend (CLI / optional Grok Bot) runs on host; workers run isolated here
+# with read-only control plane, dropped capabilities, and non-root UID 10001.
+
+services:
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    image: cadre-worker:v2
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    volumes:
+      - ../:/control-plane:ro
+      - ${CADRE_WORKER_WORKSPACE:-../.cadre/worker-workspace}:/workspace:rw
+    environment:
+      - CADRE_SANDBOX=container
+      - CADRE_CONTROL_PLANE=/control-plane
+
+  worker-offline:
+    extends:
+      service: worker
+    network_mode: "none"
+    profiles:
+      - tainted
+      - offline

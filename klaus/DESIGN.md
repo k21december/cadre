@@ -4,7 +4,7 @@ This is the long version of the README. It follows the order the work was done i
 
 ## 1. Problem
 
-Klaus began as a personal Discord bot: an LLM planner picks one of Krishaan's tools (Outlook, Notion, Uber Eats, a browser), runs it and posts the result. That worked for one person who trusted every plan. It had no way to tell whether a change made it better, no limit on what a plan could do beyond an owner/non-owner check, and every tool had to live in the bot's process.
+Klaus began as a personal Discord bot: an LLM planner picks one of the user's tools (Outlook, Notion, Uber Eats, a browser), runs it and posts the result. That worked for one person who trusted every plan. It had no way to tell whether a change made it better, no limit on what a plan could do beyond an owner/non-owner check, and every tool had to live in the bot's process.
 
 The goal of the roadmap was to turn that into an agent harness a small pilot team could use and a reader could audit:
 
@@ -13,7 +13,7 @@ The goal of the roadmap was to turn that into an agent harness a small pilot tea
 - keep a model's plan from doing anything the operator did not allow, including under prompt injection;
 - see what every run did and what it cost.
 
-The constraint throughout was to keep Krishaan's design: the `Planner` protocol, the `Worker` ABC, the policy check at execution time and the Discord flow. New capability plugs into those; where a core interface had to grow, the change was proposed first in [PROPOSALS.md](PROPOSALS.md).
+The constraint throughout was to keep the original design: the `Planner` protocol, the `Worker` ABC, the policy check at execution time and the Discord flow. New capability plugs into those; where a core interface had to grow, the change was proposed first in [PROPOSALS.md](PROPOSALS.md).
 
 ## 2. Architecture
 
